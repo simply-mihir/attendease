@@ -512,7 +512,7 @@ Deploying AttendEase requires provisioning PostgreSQL and configuring Vercel.
 
 ## 9. License
 
-**Copyright (c) 2026 Mihir Jha. All Rights Reserved.**
+**Copyright (c) 2026 Prateek Raushan. All Rights Reserved.**
 
 This project is proprietary and closed-source. It is **not** licensed under any open-source license (MIT, Apache, GPL, etc.) — all rights are reserved by the copyright holder.
 
