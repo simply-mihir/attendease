@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
 import { calculateAttendance } from "@/lib/attendance-calc";
+import { getActiveSemesterFilter } from "@/lib/semester-migration";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -8,17 +9,17 @@ export async function GET() {
   const user = await getAuthUser();
   if (!user) return unauthorizedResponse();
 
-  // Get current semester end date
-  const currentSemester = await prisma.semester.findFirst({
-    where: { userId: user.id, isCurrent: true },
-  });
+  // This never filtered by semester at all, so the forecast mixed every subject the
+  // user has ever had — across every semester, and now every degree profile — into one
+  // projection.
+  const { activeSemester: currentSemester, filter: semesterFilter } = await getActiveSemesterFilter(user.id);
 
   const semesterEnd = currentSemester
     ? new Date(currentSemester.endDate)
     : new Date(Date.now() + 120 * 24 * 60 * 60 * 1000); // 4 months default
 
   const subjects = await prisma.subject.findMany({
-    where: { userId: user.id, isArchived: false },
+    where: { userId: user.id, isArchived: false, ...semesterFilter },
     include: {
       schedules: { where: { isActive: true } },
       attendanceRecords: {

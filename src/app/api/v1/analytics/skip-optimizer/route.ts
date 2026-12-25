@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
 import { calculateAttendance, simulateSkip } from "@/lib/attendance-calc";
+import { getActiveSemesterFilter } from "@/lib/semester-migration";
 
 interface SkipRecommendation {
   subjectId: string;
@@ -30,8 +31,12 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // This never filtered by semester at all — scope it the same way every other
+  // analytics route now does, so the optimizer doesn't allocate skips across subjects
+  // from unrelated semesters/degree profiles.
+  const { filter: semesterFilter } = await getActiveSemesterFilter(user.id);
   const subjects = await prisma.subject.findMany({
-    where: { userId: user.id, isArchived: false },
+    where: { userId: user.id, isArchived: false, ...semesterFilter },
     orderBy: { name: "asc" },
   });
 

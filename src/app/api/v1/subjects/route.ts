@@ -4,6 +4,7 @@ import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
 import { createSubjectSchema } from "@/lib/validations/subject";
 import { cachedJson } from "@/lib/api-cache";
 import { generateSlug } from "@/lib/subject-slug";
+import { getActiveSemesterFilter } from "@/lib/semester-migration";
 
 export const dynamic = "force-dynamic";
 
@@ -16,11 +17,29 @@ export async function GET(req: NextRequest) {
   const archived = url.searchParams.get("archived") === "true";
   const semesterId = url.searchParams.get("semesterId");
 
+  // The subjects page (the only caller) never passes semesterId, which fell through to
+  // showing every subject across every semester — and, with degree profiles, every
+  // profile — at once.
+  let scopeFilter: Record<string, any> = {};
+  if (semesterId) {
+    scopeFilter = { semesterId };
+  } else if (archived) {
+    // Archived subjects live in past semesters by definition, so scoping by the
+    // *current semester* (as below) would wrongly return none at all. Scope by the
+    // current *profile* instead — every semester that profile has ever had, past or
+    // present — so archived subjects stay visible while still not leaking another
+    // profile's archive in.
+    const currentProfile = await prisma.degreeProfile.findFirst({ where: { userId: user.id, isCurrent: true } });
+    if (currentProfile) scopeFilter = { semester: { degreeProfileId: currentProfile.id } };
+  } else {
+    scopeFilter = (await getActiveSemesterFilter(user.id)).filter;
+  }
+
   const subjects = await prisma.subject.findMany({
     where: {
       userId: user.id,
       isArchived: archived,
-      ...(semesterId ? { semesterId } : {}),
+      ...scopeFilter,
     },
     include: {
       schedules: { where: { isActive: true } },

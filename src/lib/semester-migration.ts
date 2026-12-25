@@ -81,3 +81,30 @@ export async function pickSemesterToActivate(userId: string, degreeProfileId: st
     orderBy: { startDate: "desc" },
   });
 }
+
+/**
+ * The subject/schedule-filtering half of "what's the user's active semester", shared
+ * across every route that lists subjects/schedules/overrides (dashboard, forecast,
+ * goal-plan, skip-optimizer, …). Several of these never filtered by semester at all,
+ * which quietly mixed every semester — and now every degree profile — into one view;
+ * this is the single place that logic should live so it can't drift between routes.
+ *
+ * Returns the active Semester row (or null) plus a `filter` object to spread into a
+ * Subject where-clause (top-level or via a `subject: { ...filter }` relation):
+ * - an active semester exists → { semesterId: <id> }
+ * - none exists, but the user has degree profiles (so "none" means the current
+ *   profile just doesn't have one yet, not that profiles aren't in use) → a filter
+ *   that matches no real semester, so nothing cross-profile leaks through
+ * - none exists and the user has never used profiles → {} (unfiltered — matches
+ *   every pre-profile route's original "show everything" behavior)
+ */
+export async function getActiveSemesterFilter(userId: string) {
+  const activeSemester = await prisma.semester.findFirst({ where: { userId, isCurrent: true } });
+  if (activeSemester) return { activeSemester, filter: { semesterId: activeSemester.id } as Record<string, any> };
+
+  const hasProfiles = (await prisma.degreeProfile.count({ where: { userId } })) > 0;
+  return {
+    activeSemester: null,
+    filter: (hasProfiles ? { semesterId: "__no_active_semester__" } : {}) as Record<string, any>,
+  };
+}

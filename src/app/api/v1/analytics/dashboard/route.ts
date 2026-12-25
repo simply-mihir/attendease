@@ -23,6 +23,15 @@ export async function GET(req: NextRequest) {
       isCurrentSemester = sem.isCurrent;
       semesterName = sem.name;
     }
+  } else {
+    // No frontend caller ever passes semesterId — this is really a lifetime-stats view
+    // (every non-archived subject across every semester the user has ever had). Still
+    // scope it to the current degree profile when one exists, so switching profiles
+    // doesn't mix one profile's whole attendance history into another's lifetime stats.
+    const currentProfile = await prisma.degreeProfile.findFirst({ where: { userId: user.id, isCurrent: true } });
+    if (currentProfile) {
+      whereClause.semester = { degreeProfileId: currentProfile.id };
+    }
   }
 
   const [subjects, currentStreak] = await Promise.all([

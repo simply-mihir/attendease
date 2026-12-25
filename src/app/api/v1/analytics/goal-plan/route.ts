@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
 import { calculateAttendance } from "@/lib/attendance-calc";
 import { getUserTimezone, getUserToday } from "@/lib/timezone";
+import { getActiveSemesterFilter } from "@/lib/semester-migration";
 
 interface GoalClassPlan {
   subjectName: string;
@@ -61,6 +62,10 @@ export async function GET(req: NextRequest) {
   const tz = await getUserTimezone(user.id);
   const { dayOfWeek, dateStr } = getUserToday(tz);
 
+  // This never filtered by semester, so today's goal plan mixed in classes from every
+  // semester/degree profile the user has ever had, not just the active one.
+  const { filter: semesterFilter } = await getActiveSemesterFilter(user.id);
+
   // Fetch regular schedules and today's overrides in parallel
   const [schedules, overrides, holidays] = await Promise.all([
     prisma.schedule.findMany({
@@ -68,7 +73,7 @@ export async function GET(req: NextRequest) {
         userId: user.id,
         dayOfWeek,
         isActive: true,
-        subject: { isArchived: false },
+        subject: { isArchived: false, ...semesterFilter },
       },
       include: {
         subject: {
@@ -92,6 +97,11 @@ export async function GET(req: NextRequest) {
       where: {
         userId: user.id,
         date: new Date(dateStr), // @db.Date matches UTC midnight perfectly
+        // "cancel"/"reschedule"/"swap" are harmlessly inert if they don't match a
+        // subjectId in the (already scoped) entries list below, but "extra" pushes
+        // ov.subject directly — unscoped here, that could inject another profile's
+        // subject into today's goal plan regardless of which profile is active.
+        subject: { ...semesterFilter },
       },
       include: {
         subject: {

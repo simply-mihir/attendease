@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
 import { getUserTimezone, getUserToday } from "@/lib/timezone";
+import { getActiveSemesterFilter } from "@/lib/semester-migration";
 
 export async function GET(req: NextRequest) {
   const user = await getAuthUser();
@@ -15,9 +16,13 @@ export async function GET(req: NextRequest) {
   // AttendanceRecord.date is @db.Date (no time component), so use exact date match
   const todayDateForQuery = new Date(todayStr);
 
+  // The widget (the only caller) never passes semesterId, which fell through to no
+  // semester filtering at all — every profile's classes showed up in "today's schedule".
+  const { filter: activeSemesterFilter } = semesterId ? { filter: { semesterId } } : await getActiveSemesterFilter(user.id);
+
   const whereClause: any = { userId: user.id, dayOfWeek, isActive: true };
-  if (semesterId) {
-    whereClause.subject = { semesterId };
+  if (Object.keys(activeSemesterFilter).length > 0) {
+    whereClause.subject = activeSemesterFilter;
   }
 
   const [schedules, extraClasses, holidays] = await Promise.all([
@@ -45,7 +50,7 @@ export async function GET(req: NextRequest) {
         userId: user.id,
         date: todayDateForQuery,
         type: "extra",
-        ...(semesterId ? { subject: { semesterId } } : {}),
+        ...(Object.keys(activeSemesterFilter).length > 0 ? { subject: activeSemesterFilter } : {}),
       },
       include: {
         subject: {
