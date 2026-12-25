@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
 import { recalcSubjectStats } from "@/lib/subject-stats";
 import { notifyUserModification } from "@/lib/attendance-notifier";
+import { getActiveSemesterFilter } from "@/lib/semester-migration";
 
 export async function POST(req: NextRequest) {
   const user = await getAuthUser();
@@ -49,10 +50,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Get subjects
+    // Get subjects. When the caller picks specific subjectIds, the frontend's picker
+    // already only offers the active profile's subjects, so this is mostly for the
+    // "apply to all my subjects" path (no subjectIds) — without this, that one swept in
+    // every subject across every semester/degree profile, not just the active one.
+    const { filter: activeSemesterFilter } = await getActiveSemesterFilter(user.id);
     const subjectWhere: Record<string, unknown> = {
       userId: user.id,
       isArchived: false,
+      ...activeSemesterFilter,
     };
     if (subjectIds && subjectIds.length > 0) {
       subjectWhere.id = { in: subjectIds };

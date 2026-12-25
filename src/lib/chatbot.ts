@@ -5,6 +5,7 @@ import { recalcSubjectStats } from "@/lib/subject-stats";
 import { calculateAttendance, simulateSkip } from "@/lib/attendance-calc";
 import { getUserTimezone, getUserToday } from "@/lib/timezone";
 import { analyzeIntent } from "@/lib/nlp/engine";
+import { getActiveSemesterFilter } from "@/lib/semester-migration";
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -35,6 +36,10 @@ async function execGetSchedule(userId: string, target: "today" | "tomorrow" | "n
  const tz = await getUserTimezone(userId);
  const startOffset = target === "tomorrow" ? 1 : 0;
  const maxLoops = target === "next" ? 7 : 1;
+ // None of this file's queries filtered by semester at all, so the chatbot mixed every
+ // subject/schedule across every semester — and with degree profiles, every profile —
+ // into its answers regardless of which one was active.
+ const { filter: semesterFilter } = await getActiveSemesterFilter(userId);
 
  for (let i = 0; i < maxLoops; i++) {
  const currentOffset = startOffset + i;
@@ -42,7 +47,7 @@ async function execGetSchedule(userId: string, target: "today" | "tomorrow" | "n
 
  const [schedules, overrides, dateRecords, holidays] = await Promise.all([
  prisma.schedule.findMany({
- where: { userId, dayOfWeek, isActive: true },
+ where: { userId, dayOfWeek, isActive: true, subject: { ...semesterFilter } },
  include: {
  subject: {
  select: {
@@ -55,7 +60,7 @@ async function execGetSchedule(userId: string, target: "today" | "tomorrow" | "n
  orderBy: { startTime: "asc" },
  }),
  prisma.scheduleOverride.findMany({
- where: { userId, date: new Date(targetStr + "T00:00:00Z") },
+ where: { userId, date: new Date(targetStr + "T00:00:00Z"), subject: { ...semesterFilter } },
  include: {
  subject: {
  select: {
@@ -213,7 +218,8 @@ async function execMarkMedicalLeave(userId: string, startDateStr: string, endDat
   if (isNaN(start.getTime()) || isNaN(end.getTime())) return { error: "Invalid dates provided." };
   if (end < start) return { error: "End date must be after start date." };
 
-  const subjects = await prisma.subject.findMany({ where: { userId, isArchived: false }, select: { id: true, name: true } });
+  const { filter: medLeaveSemesterFilter } = await getActiveSemesterFilter(userId);
+  const subjects = await prisma.subject.findMany({ where: { userId, isArchived: false, ...medLeaveSemesterFilter }, select: { id: true, name: true } });
   if (subjects.length === 0) return { error: "No subjects found." };
 
   const subjectIdSet = new Set(subjects.map(s => s.id));
@@ -271,25 +277,40 @@ async function execMarkAttendance(userId: string, subjectQuery: string, status: 
  where: { subjectId: subject.id, dayOfWeek, isActive: true },
  });
 
- await prisma.attendanceRecord.upsert({
- where: {
- subjectId_userId_date_scheduleId: {
- subjectId: subject.id,
- userId,
- date: new Date(todayStr),
- scheduleId: schedule?.id || "",
- },
- },
- create: {
- subjectId: subject.id,
- userId,
- scheduleId: schedule?.id || null,
- date: new Date(todayStr),
- status,
- source: "chatbot",
- },
- update: { status, editedAt: new Date(), editedReason: "Updated via chatbot" },
- });
+ // Same scheduleId null/"" mismatch already fixed in /api/v1/attendance/route.ts: the
+ // compound-unique lookup must match what `create` actually stores (null, not "" —
+ // Prisma's generated type for this composite key also rejects null directly), or a
+ // schedule-less mark (no class scheduled today for this subject) can never find its
+ // own previously-created row and silently inserts a duplicate on every re-mark.
+ const todayDateObj = new Date(todayStr);
+ if (schedule) {
+   await prisma.attendanceRecord.upsert({
+     where: {
+       subjectId_userId_date_scheduleId: {
+         subjectId: subject.id,
+         userId,
+         date: todayDateObj,
+         scheduleId: schedule.id,
+       },
+     },
+     create: { subjectId: subject.id, userId, scheduleId: schedule.id, date: todayDateObj, status, source: "chatbot" },
+     update: { status, editedAt: new Date(), editedReason: "Updated via chatbot" },
+   });
+ } else {
+   const existing = await prisma.attendanceRecord.findFirst({
+     where: { subjectId: subject.id, userId, date: todayDateObj, scheduleId: null },
+   });
+   if (existing) {
+     await prisma.attendanceRecord.update({
+       where: { id: existing.id },
+       data: { status, editedAt: new Date(), editedReason: "Updated via chatbot" },
+     });
+   } else {
+     await prisma.attendanceRecord.create({
+       data: { subjectId: subject.id, userId, scheduleId: null, date: todayDateObj, status, source: "chatbot" },
+     });
+   }
+ }
 
  const updatedStats = await recalcSubjectStats(subject.id);
  await notifyAttendanceMarked(userId, subject.name, status, todayStr);
@@ -302,8 +323,9 @@ async function execMarkAttendance(userId: string, subjectQuery: string, status: 
 }
 
 async function execGetAnalytics(userId: string) {
+ const { filter: analyticsSemesterFilter } = await getActiveSemesterFilter(userId);
  const subjects = await prisma.subject.findMany({
- where: { userId, isArchived: false },
+ where: { userId, isArchived: false, ...analyticsSemesterFilter },
  include: { schedules: { where: { isActive: true } } },
  orderBy: { name: "asc" },
  });
@@ -377,8 +399,9 @@ async function execGetSubjectInfo(userId: string, subjectQuery: string) {
 }
 
 async function execSkipOptimizer(userId: string, maxSkips: number = 3) {
+ const { filter: skipOptSemesterFilter } = await getActiveSemesterFilter(userId);
  const subjects = await prisma.subject.findMany({
- where: { userId, isArchived: false },
+ where: { userId, isArchived: false, ...skipOptSemesterFilter },
  orderBy: { name: "asc" },
  });
 
@@ -531,6 +554,11 @@ async function execGetAttendanceHistory(userId: string, subjectQuery?: string, d
  const subject = await findSubject(userId, subjectQuery);
  if (!subject) return { error: `Could not find subject "${subjectQuery}".` };
  where.subjectId = subject.id;
+ } else {
+ // No specific subject asked about — without this, history mixed in every
+ // semester's (and now every degree profile's) attendance records.
+ const { filter: historySemesterFilter } = await getActiveSemesterFilter(userId);
+ if (Object.keys(historySemesterFilter).length > 0) where.subject = historySemesterFilter;
  }
 
  const [records, total] = await Promise.all([
@@ -557,9 +585,10 @@ async function execGetAttendanceHistory(userId: string, subjectQuery?: string, d
 async function execMarkBulkAttendance(userId: string, status: string) {
  const tz = await getUserTimezone(userId);
  const { dayOfWeek, dateStr: todayStr } = getUserToday(tz);
+ const { filter: bulkSemesterFilter } = await getActiveSemesterFilter(userId);
 
  const schedules = await prisma.schedule.findMany({
- where: { userId, dayOfWeek, isActive: true },
+ where: { userId, dayOfWeek, isActive: true, subject: { ...bulkSemesterFilter } },
  include: { subject: { select: { id: true, name: true } } },
  });
 
@@ -693,8 +722,9 @@ async function execUndoAction(userId: string, type: string, subjectQuery?: strin
 // ── Helper: fuzzy subject finder ────────────────────────────────
 
 async function findSubject(userId: string, query: string) {
+ const { filter: semesterFilter } = await getActiveSemesterFilter(userId);
  const subjects = await prisma.subject.findMany({
- where: { userId, isArchived: false },
+ where: { userId, isArchived: false, ...semesterFilter },
  });
 
  const q = query.toLowerCase().trim();
@@ -734,8 +764,9 @@ export async function processChatbotMessage(userId: string, message: string, his
  if (!user) return { reply: "User not found.", actions: [] };
 
  // Get subject names for context
+ const { filter: contextSemesterFilter } = await getActiveSemesterFilter(user.id);
  const subjects = await prisma.subject.findMany({
- where: { userId: user.id, isArchived: false },
+ where: { userId: user.id, isArchived: false, ...contextSemesterFilter },
  select: { name: true, code: true },
  });
  const subjectList = subjects.map((s) => `${s.name}${s.code ? ` (${s.code})` : ""}`).join(", ");
@@ -747,7 +778,7 @@ export async function processChatbotMessage(userId: string, message: string, his
  const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
  const todaysSchedule = await prisma.schedule.findMany({
-   where: { userId: user.id, dayOfWeek: todayDow, isActive: true },
+   where: { userId: user.id, dayOfWeek: todayDow, isActive: true, subject: { ...contextSemesterFilter } },
    include: { subject: { select: { name: true, code: true } } },
    orderBy: { startTime: "asc" },
  });
