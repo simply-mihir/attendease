@@ -43,7 +43,7 @@
     <img src="https://img.shields.io/badge/Lucide_Icons-F28B82?style=flat-square&logo=lucide&logoColor=white" alt="Lucide">
   </p>
 
-  <img src="docs/images/overview.png" alt="AttendEase landing page — dark, gradient-driven hero and feature highlights" width="900">
+  <img src="docs/images/overview.png" alt="AttendEase dashboard — overall attendance, subject stats, danger-zone alerts, and streak badges" width="900">
 </div>
 
 ---
@@ -61,6 +61,7 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
 ## Table of Contents
 
 1. [Key Features](#1-key-features)
+   - 1.1 [Screenshots](#11-screenshots)
 2. [System Architecture](#2-system-architecture)
 3. [Flow Diagrams](#3-flow-diagrams)
    - 3.1 [User Interaction Workflow](#31-user-interaction-workflow)
@@ -94,6 +95,18 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
 -  **Telegram Integration** — Leverages the Telegram Bot API to deliver zero-cost, unlimited pre-class alerts, attendance danger warnings, and comprehensive weekly reports directly to the user's device.
 -  **Native Browser Push** — Utilizes the Web Push API (VAPID) to send native, OS-level notifications to desktop and mobile clients.
 -  **Progressive Web Application (PWA)** — Fully installable on iOS and Android devices, supporting offline capabilities and aggressive caching via Service Workers.
+
+### 1.1 Screenshots
+
+<p align="center">
+  <img src="docs/images/analytics.png" alt="AttendEase analytics — subject comparison, safe/warning/danger status distribution" width="900"><br/>
+  <sub><b>Analytics</b> — per-subject comparison and a safe/warning/danger status breakdown.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/calendar.png" alt="AttendEase calendar — weekly view with color-coded classes per subject" width="900"><br/>
+  <sub><b>Calendar</b> — week view with schedule overrides (reschedule/swap/extra) reflected per day.</sub>
+</p>
 
 ---
 
