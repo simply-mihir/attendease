@@ -5,7 +5,12 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // Public routes — skip auth check
-  const publicPaths = ["/login", "/register", "/api/auth", "/api/keep-alive", "/api/v1/telegram/connect"];
+  // /api/v1/auth/register and /api/v1/auth/login are intentionally public here: a new
+  // user has no token yet, so without this every registration request was silently
+  // redirected to /login (307) instead of reaching the actual handler — the register
+  // page's fetch() followed the redirect and got the /login page's HTML back instead of
+  // JSON, meaning nobody could create an email/password account on this deployment at all.
+  const publicPaths = ["/login", "/register", "/api/auth", "/api/keep-alive", "/api/v1/telegram/connect", "/api/v1/auth/register", "/api/v1/auth/login"];
   if (publicPaths.some((p) => pathname.startsWith(p))) {
     return NextResponse.next();
   }
