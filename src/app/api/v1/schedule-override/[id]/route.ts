@@ -38,6 +38,15 @@ export async function PUT(
       return NextResponse.json({ error: parsedManual.error.errors[0].message }, { status: 400 });
     }
 
+    // Verify the subject belongs to this user (see POST handler in ../route.ts for the
+    // same IDOR concern).
+    const ownedSubject = await prisma.subject.findFirst({
+      where: { id: parsedManual.data.subjectId, userId },
+    });
+    if (!ownedSubject) {
+      return NextResponse.json({ error: "Subject not found" }, { status: 404 });
+    }
+
     const override = await prisma.scheduleOverride.updateMany({
       where: {
         id: params.id,

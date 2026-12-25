@@ -223,14 +223,18 @@ export async function GET(req: NextRequest) {
     const s = entry.subject;
     const effectivePresent = s.totalPresent + s.totalLate;
     // Determine the goal requirement for this specific subject
-    const subjectGoalReq = goalType === "subject" ? s.minAttendancePct / 100 : goalPct / 100;
+    const subjectGoalPct = goalType === "subject" ? s.minAttendancePct : goalPct;
 
-    const canSkipForGoal =
-      effectivePresent - subjectGoalReq * s.totalClassesHeld > 0
-        ? Math.floor(
-            (effectivePresent - subjectGoalReq * s.totalClassesHeld) / subjectGoalReq
-          )
-        : 0;
+    // goalPct/minAttendancePct can be 0, which would divide by zero below;
+    // calculateAttendance guards that boundary (see src/lib/attendance-calc.ts).
+    const canSkipForGoal = calculateAttendance({
+      totalClasses: s.totalClassesHeld,
+      totalPresent: s.totalPresent,
+      totalLate: s.totalLate,
+      totalAbsent: s.totalAbsent,
+      totalExcused: s.totalExcused,
+      minRequiredPct: subjectGoalPct,
+    }).canSkipCount;
 
     let priority: "mandatory" | "recommended" | "optional";
     if (canSkipForGoal <= 0) {

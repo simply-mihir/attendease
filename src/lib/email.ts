@@ -31,9 +31,24 @@ function getGreeting(hours: number): string {
   return "Good evening";
 }
 
+// User-controlled plain-text fields (subject names, room names, etc.) are
+// interpolated directly into these HTML email templates. Without escaping,
+// a name containing HTML (e.g. "<img src=x onerror=...>") would be rendered
+// by the recipient's mail client instead of shown as text. Only apply this to
+// fields that are meant to be plain text — never to params that intentionally
+// carry pre-built HTML (like emailWrapper's `content`).
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 // Neobrutalist / Pop Style Email Wrapper
 function emailWrapper(userName: string | null, content: string, shadowColor = "#4cc9f0") {
-  const name = userName || "Student";
+  const name = escapeHtml(userName || "Student");
   const now = new Date();
   const hours = now.getHours(); // Approximate greeting
   const greeting = getGreeting(hours);
@@ -97,12 +112,12 @@ export function formatDailyBriefEmail(
         return `
         <div class="card" style="border-left-color: ${leftColor}; box-shadow: 4px 4px 0px 0px ${leftColor}33;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
-            <strong style="font-size: 16px; color: #FFFFFF; font-weight: 900;">${c.name}${c.code ? ` (${c.code})` : ""}</strong>
+            <strong style="font-size: 16px; color: #FFFFFF; font-weight: 900;">${escapeHtml(c.name)}${c.code ? ` (${escapeHtml(c.code)})` : ""}</strong>
             <span class="badge ${c.pct >= 75 ? 'badge-green' : c.pct >= 60 ? 'badge-yellow' : 'badge-red'}">${c.pct}%</span>
           </div>
           <div style="font-size: 14px; color: #a1a1aa; font-weight: 700;">
             <span style="color: #06d6a0;">🕒 ${c.time}</span>
-            ${c.room ? `<span style="margin-left: 12px; color: #ffd166;">📍 ${c.room}</span>` : ''}
+            ${c.room ? `<span style="margin-left: 12px; color: #ffd166;">📍 ${escapeHtml(c.room)}</span>` : ''}
           </div>
         </div>
       `;}).join("");
@@ -130,12 +145,12 @@ export function formatPreClassEmail(
   const subject = `⏰ ${className} in ${minsUntil} min`;
 
   const html = emailWrapper(userName, `
-    <h1 style="margin: 0 0 8px 0; color: #4cc9f0; font-size: 28px;">${className}</h1>
+    <h1 style="margin: 0 0 8px 0; color: #4cc9f0; font-size: 28px;">${escapeHtml(className)}</h1>
     <p style="font-size: 20px; font-weight: 900; margin: 0 0 24px 0; color: #ffffff;">Starts in <span style="color: #ff2d78;">${minsUntil} minutes</span></p>
-    
+
     <div class="card" style="border-color: #4cc9f0; box-shadow: 4px 4px 0px 0px #4cc9f0;">
       <p style="margin: 0 0 8px 0; font-weight: 900; color: #ffffff;">🕒 ${sch.startTime} - ${sch.endTime}</p>
-      <p style="margin: 0; font-weight: 700; color: #a1a1aa;">📍 ${sch.room || "No room specified"}</p>
+      <p style="margin: 0; font-weight: 700; color: #a1a1aa;">📍 ${sch.room ? escapeHtml(sch.room) : "No room specified"}</p>
     </div>
     
     <div style="margin-top: 24px; text-align: center;">
@@ -155,15 +170,20 @@ export function formatDangerAlertEmail(
   const subject = `⚠️ Danger Alert: ${subjects.length} subjects below minimum`;
 
   const rows = subjects.map((s) => {
-    const pct = s.totalClassesHeld > 0 ? Math.round((s.totalPresent / s.totalClassesHeld) * 100) : 0;
+    // "late" counts toward attendance everywhere else in the app (see
+    // src/lib/attendance-calc.ts / recalcSubjectStats); using totalPresent alone here
+    // understated the percentage and could trigger a false danger alert for a subject
+    // that's actually safe once late arrivals are counted.
+    const effectivePresent = s.totalPresent + (s.totalLate || 0);
+    const pct = s.totalClassesHeld > 0 ? Math.round((effectivePresent / s.totalClassesHeld) * 100) : 0;
     return `
       <div class="card" style="border-color: #ef476f; box-shadow: 4px 4px 0px 0px #ef476f;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <strong style="color: #ef476f; font-size: 16px; font-weight: 900;">${s.name}</strong>
+          <strong style="color: #ef476f; font-size: 16px; font-weight: 900;">${escapeHtml(s.name)}</strong>
           <span class="badge badge-red">${pct}%</span>
         </div>
         <p style="margin: 0; font-weight: 700; color: #a1a1aa; font-size: 14px;">
-          Need <strong style="color: #ffffff;">${s.minAttendancePct || 75}%</strong> • Attended ${s.totalPresent}/${s.totalClassesHeld}
+          Need <strong style="color: #ffffff;">${s.minAttendancePct || 75}%</strong> • Attended ${effectivePresent}/${s.totalClassesHeld}
         </p>
       </div>
     `;
@@ -189,18 +209,21 @@ export function formatWeeklyReportEmail(
 ) {
   let tA = 0, tC = 0;
   const rows = subjects.map((s) => {
-    const pct = s.totalClassesHeld > 0 ? Math.round((s.totalPresent / s.totalClassesHeld) * 100) : 0;
-    tA += s.totalPresent; tC += s.totalClassesHeld;
+    // See formatDangerAlertEmail above — "late" counts toward attendance everywhere
+    // else in the app, so it must be included here too.
+    const effectivePresent = s.totalPresent + (s.totalLate || 0);
+    const pct = s.totalClassesHeld > 0 ? Math.round((effectivePresent / s.totalClassesHeld) * 100) : 0;
+    tA += effectivePresent; tC += s.totalClassesHeld;
     const badge = pct >= 75 ? 'badge-green' : pct >= 60 ? 'badge-yellow' : 'badge-red';
     const leftColor = pct >= 75 ? '#06d6a0' : pct >= 60 ? '#ffd166' : '#ef476f';
     return `
       <div class="card" style="border-left-color: ${leftColor}; box-shadow: 4px 4px 0px 0px ${leftColor}33;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <strong style="color: #ffffff; font-size: 16px; font-weight: 900;">${s.name}</strong>
+          <strong style="color: #ffffff; font-size: 16px; font-weight: 900;">${escapeHtml(s.name)}</strong>
           <span class="badge ${badge}">${pct}%</span>
         </div>
         <p style="margin: 0; font-weight: 700; color: #a1a1aa; font-size: 14px;">
-          Attended: ${s.totalPresent} / ${s.totalClassesHeld} classes
+          Attended: ${effectivePresent} / ${s.totalClassesHeld} classes
         </p>
       </div>
     `;
@@ -240,7 +263,7 @@ export function formatDailyReportEmail(
         return `
           <div class="card" style="border-left-color: ${leftColor}; box-shadow: 4px 4px 0px 0px ${leftColor}33;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
-              <strong style="color: #ffffff; font-size: 16px; font-weight: 900;">${c.subjectName}${c.code ? ` (${c.code})` : ""}</strong>
+              <strong style="color: #ffffff; font-size: 16px; font-weight: 900;">${escapeHtml(c.subjectName)}${c.code ? ` (${escapeHtml(c.code)})` : ""}</strong>
               <span class="badge ${badge}">${c.status}</span>
             </div>
             <p style="margin: 0; font-weight: 900; color: #a1a1aa; font-size: 14px;">
@@ -295,9 +318,9 @@ export function formatAttendanceMarkedEmail(
 
   const html = emailWrapper(userName, `
     <h1 style="margin: 0 0 24px 0; color: #9b5de5; font-size: 28px;">Attendance Marked</h1>
-    
+
     <div class="card" style="border-color: ${shadow}; box-shadow: 4px 4px 0px 0px ${shadow}; padding: 24px;">
-      <h2 style="margin: 0 0 16px 0; font-size: 20px; color: #ffffff;">${subjectName}</h2>
+      <h2 style="margin: 0 0 16px 0; font-size: 20px; color: #ffffff;">${escapeHtml(subjectName)}</h2>
       <p style="margin: 0 0 12px 0; font-weight: 900; color: #a1a1aa; font-size: 15px;">
         Status: <span class="badge ${badge}" style="font-size: 14px;">${statusUpper}</span>
       </p>
@@ -322,10 +345,10 @@ export function formatAttendanceFailedEmail(
     
     <div class="card" style="border-color: #ef476f; box-shadow: 4px 4px 0px 0px #ef476f; padding: 24px;">
       <p style="margin: 0 0 12px 0; font-weight: 700; color: #ffffff; font-size: 16px; line-height: 1.5;">
-        We encountered an error while trying to automatically update your attendance for <strong>${subjectName}</strong>.
+        We encountered an error while trying to automatically update your attendance for <strong>${escapeHtml(subjectName)}</strong>.
       </p>
       <div style="background: rgba(239, 71, 111, 0.1); border: 2px solid #ef476f; border-radius: 8px; padding: 12px; margin-bottom: 16px;">
-        <p style="margin: 0; font-weight: 900; color: #ef476f; font-family: monospace;">${errorMessage}</p>
+        <p style="margin: 0; font-weight: 900; color: #ef476f; font-family: monospace;">${escapeHtml(errorMessage)}</p>
       </div>
       <p style="margin: 0; font-weight: 700; color: #a1a1aa; font-size: 14px;">
         Please log into the app and mark your attendance manually.
@@ -345,7 +368,7 @@ export function formatGenericNoticeEmail(
   const subject = `${title} — AttendEase`;
 
   const html = emailWrapper(userName, `
-    <h1 style="margin: 0 0 24px 0; color: ${shadowColor}; font-size: 28px;">${title}</h1>
+    <h1 style="margin: 0 0 24px 0; color: ${shadowColor}; font-size: 28px;">${escapeHtml(title)}</h1>
     
     <div class="card" style="border-color: ${shadowColor}; box-shadow: 4px 4px 0px 0px ${shadowColor}; padding: 24px;">
       <p style="margin: 0; font-weight: 700; color: #ffffff; font-size: 16px; line-height: 1.6;">
@@ -371,14 +394,14 @@ export function formatReminderEmail(
     <div style="margin-bottom: 16px;">
       <span class="badge badge-yellow">TASK REMINDER</span>
     </div>
-    <h1 style="margin: 0 0 8px 0; color: #ffffff; font-size: 28px;">${reminderTitle}</h1>
-    ${subjectName ? `<p style="color: #9b5de5; font-weight: 900; margin: 0 0 24px 0; font-size: 16px;">${subjectName}</p>` : '<div style="margin-bottom: 24px;"></div>'}
-    
+    <h1 style="margin: 0 0 8px 0; color: #ffffff; font-size: 28px;">${escapeHtml(reminderTitle)}</h1>
+    ${subjectName ? `<p style="color: #9b5de5; font-weight: 900; margin: 0 0 24px 0; font-size: 16px;">${escapeHtml(subjectName)}</p>` : '<div style="margin-bottom: 24px;"></div>'}
+
     <div class="card" style="border-color: #ffd166; box-shadow: 4px 4px 0px 0px #ffd166; padding: 24px;">
       <p style="margin: 0 0 12px 0; font-size: 16px; color: #ffffff; font-weight: 900;">
-        <span style="color: #ffd166;">📅 Due Date:</span> ${dueDate} ${dueTime ? `at ${dueTime}` : ''}
+        <span style="color: #ffd166;">📅 Due Date:</span> ${escapeHtml(dueDate)} ${dueTime ? `at ${escapeHtml(dueTime)}` : ''}
       </p>
-      ${description ? `<p style="margin: 0; font-size: 15px; font-weight: 700; color: #a1a1aa; line-height: 1.5;">${description}</p>` : ''}
+      ${description ? `<p style="margin: 0; font-size: 15px; font-weight: 700; color: #a1a1aa; line-height: 1.5;">${escapeHtml(description)}</p>` : ''}
     </div>
 
     <div style="text-align: center; margin-top: 24px;">

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, ensureSchema } from "@/lib/db";
-import { sendTelegram } from "@/lib/telegram";
+import { sendTelegram, escapeMarkdown } from "@/lib/telegram";
 import {
   sendEmail,
   formatDailyBriefEmail,
@@ -47,6 +47,12 @@ interface MergedCronClass {
   endTime: string;
   room: string | null;
   scheduleId: string;
+  // true when scheduleId above is actually a ScheduleOverride id (for an "extra" class,
+  // or a "reschedule" added on a day it doesn't normally occur), not a real Schedule.id.
+  // AttendanceRecord.scheduleId is a hard FK to Schedule, so the quick-mark push action
+  // must not be offered for these (see the pre-class reminder loop below) — the same
+  // issue src/app/(widget)/widget/page.tsx and DashboardView.tsx already guard against.
+  isExtra: boolean;
 }
 
 /**
@@ -81,6 +87,7 @@ async function buildMergedClasses(
           endTime: sc.endTime,
           room: sc.room,
           scheduleId: sc.id,
+          isExtra: false,
         });
       }
     }
@@ -105,7 +112,7 @@ async function buildMergedClasses(
           if (sub) {
             classes.push({
               subjectId: sub.id, subjectName: sub.name, code: sub.code,
-              startTime: ov.newTime, endTime: "", room: null, scheduleId: ov.id,
+              startTime: ov.newTime, endTime: "", room: null, scheduleId: ov.id, isExtra: true,
             });
           }
         }
@@ -117,7 +124,7 @@ async function buildMergedClasses(
         if (sub) {
           classes.push({
             subjectId: sub.id, subjectName: sub.name, code: sub.code,
-            startTime: ov.newTime || "09:00", endTime: "", room: null, scheduleId: ov.id,
+            startTime: ov.newTime || "09:00", endTime: "", room: null, scheduleId: ov.id, isExtra: true,
           });
         }
         break;
@@ -318,8 +325,12 @@ export async function GET(req: NextRequest) {
                 msg,
                 "#9b5de5"
               );
-              
-              const text = `${emoji} *${title.replace(`${emoji} `, "")}*\n\n${msg.replace(/<strong>|<\/strong>/g, "*")}`;
+
+              // Build the Telegram text independently of `msg` (used above for the HTML
+              // email) rather than regex-replacing its <strong> tags: `msg` embeds
+              // holiday/exam names unescaped, and a name containing _ * ` [ would break
+              // Telegram's Markdown parser and silently drop the whole message.
+              const text = `${emoji} *${escapeMarkdown(title.replace(`${emoji} `, ""))}*\n\n${escapeMarkdown(msg.replace(/<\/?strong>/g, ""))}`;
 
               if (s.telegramEnabled && s.telegramDailyBrief && user.telegramChatId)
                 await retry(() => sendTelegram(user.telegramChatId!, text), `tg-brief-${user.id}`, results);
@@ -334,17 +345,20 @@ export async function GET(req: NextRequest) {
               results.dailyBriefs++;
             } else {
               const txt = formatDailyBrief(todaySch, uNow.dateString);
-              
+
+              // "late" counts toward attendance everywhere else in the app (see
+              // src/lib/attendance-calc.ts / recalcSubjectStats) — must be included here too,
+              // otherwise this percentage (and the danger-alert check below) understates it.
               let tA = 0, tC = 0;
               for (const sub of user.subjects) {
-                 tA += sub.totalPresent;
+                 tA += sub.totalPresent + sub.totalLate;
                  tC += sub.totalClassesHeld;
               }
               const overallPct = tC > 0 ? Math.round((tA / tC) * 100) : 0;
-              
+
               const mappedClasses = todaySch.map(c => {
                 const sub = user.subjects.find((s: any) => s.name === c.subject);
-                const pct = sub && sub.totalClassesHeld > 0 ? Math.round((sub.totalPresent / sub.totalClassesHeld) * 100) : 0;
+                const pct = sub && sub.totalClassesHeld > 0 ? Math.round(((sub.totalPresent + sub.totalLate) / sub.totalClassesHeld) * 100) : 0;
                 return { name: c.subject, time: `${c.startTime}-${c.endTime}`, room: c.room, pct, code: c.code };
               });
               
@@ -373,7 +387,10 @@ export async function GET(req: NextRequest) {
           if (!isSpecialDay && !(await wasSent(user.id, dKey))) {
             const danger = user.subjects.filter((sub) => {
               if (sub.totalClassesHeld === 0) return false;
-              return ((sub.totalPresent / sub.totalClassesHeld) * 100) < (sub.minAttendancePct || 75);
+              // "late" counts toward attendance everywhere else in the app — ignoring it
+              // here caused false danger alerts for subjects that are actually safe once
+              // late arrivals are counted.
+              return (((sub.totalPresent + sub.totalLate) / sub.totalClassesHeld) * 100) < (sub.minAttendancePct || 75);
             });
 
             if (danger.length > 0) {
@@ -405,7 +422,8 @@ export async function GET(req: NextRequest) {
             if (!(await wasSent(user.id, wKey))) {
               const txt = formatWeeklyReport(user.subjects);
               let tA = 0, tC = 0;
-              user.subjects.forEach((sub) => { tA += sub.totalPresent; tC += sub.totalClassesHeld; });
+              // "late" counts toward attendance everywhere else in the app — include it here too.
+              user.subjects.forEach((sub) => { tA += sub.totalPresent + sub.totalLate; tC += sub.totalClassesHeld; });
               const overall = tC > 0 ? Math.round((tA / tC) * 100) : 0;
               const { subject: eSub, html: eHtml } = formatWeeklyReportEmail(user.name, user.subjects);
 
@@ -450,7 +468,7 @@ export async function GET(req: NextRequest) {
             const rKey = `exam-rem:${exam.id}:${todayKey}`;
             if (await wasSent(user.id, rKey)) { results.skippedDuplicates++; continue; }
 
-            const txt = `📝 Exam in ${minsUntil} min: ${exam.subject?.name || "Exam"} \nTime: ${exam.dueTime}`;
+            const txt = `📝 Exam in ${minsUntil} min: ${escapeMarkdown(exam.subject?.name || "Exam")} \nTime: ${exam.dueTime}`;
             const { subject: eSub, html: eHtml } = formatGenericNoticeEmail(
               user.name,
               `Exam in ${minsUntil} min: ${exam.subject?.name || "Exam"}`,
@@ -487,7 +505,7 @@ export async function GET(req: NextRequest) {
               const rKey = `pre-class:${cls.scheduleId}:${todayKey}`;
               if (await wasSent(user.id, rKey)) { results.skippedDuplicates++; continue; }
 
-              const txt = `⏰ *${cls.subjectName}* starts in ${minsUntil} min\n📍 ${cls.room || "No room"} | ${cls.startTime} - ${cls.endTime}`;
+              const txt = `⏰ *${escapeMarkdown(cls.subjectName)}* starts in ${minsUntil} min\n📍 ${escapeMarkdown(cls.room || "No room")} | ${cls.startTime} - ${cls.endTime}`;
               const { subject: eSub, html: eHtml } = formatPreClassEmail(user.name, cls.subjectName, minsUntil, cls);
 
               if (s.telegramEnabled && s.telegramPreClass && user.telegramChatId)
@@ -495,14 +513,22 @@ export async function GET(req: NextRequest) {
               if (s.emailEnabled && s.emailPreClass && user.email)
                 await retry(() => sendEmail(user.email!, eSub, eHtml), `em-pre-${user.id}`, results);
               if (s.pushEnabled && s.pushPreClass && user.pushSubscriptions.length > 0) {
-                const qToken = generateQuickMarkToken(user.id, cls.scheduleId, todayKey);
+                // For an "extra" class (or a reschedule added on a day it doesn't normally
+                // occur), cls.scheduleId is a ScheduleOverride id, not a real Schedule.id —
+                // AttendanceRecord.scheduleId is a hard FK to Schedule, so quick-mark would
+                // always fail for these. Omit scheduleId/quickMarkToken entirely so the
+                // service worker (public/sw.js) doesn't render quick-mark action buttons
+                // that can never succeed (see MergedCronClass.isExtra above).
+                const quickMarkData = cls.isExtra
+                  ? {}
+                  : { scheduleId: cls.scheduleId, quickMarkToken: generateQuickMarkToken(user.id, cls.scheduleId, todayKey) };
                 await pushAll(user.pushSubscriptions, {
                   title: `⏰ ${cls.subjectName} in ${minsUntil} min`,
                   body: `${cls.startTime} - ${cls.endTime}${cls.room ? ` • ${cls.room}` : ""}`,
                   tag: `pre-class-${cls.scheduleId}`,
                   requireInteraction: true,
                   vibrate: [200, 100, 200, 100, 200, 100, 200],
-                  data: { scheduleId: cls.scheduleId, subjectId: cls.subjectId, subjectName: cls.subjectName, userId: user.id, quickMarkToken: qToken, url: "/dashboard" },
+                  data: { subjectId: cls.subjectId, subjectName: cls.subjectName, userId: user.id, url: "/dashboard", ...quickMarkData },
                 });
               }
 
@@ -568,7 +594,10 @@ export async function GET(req: NextRequest) {
                 msg = `It is currently the <strong>${currentExam.name}</strong>.`;
               }
 
-              const text = `[ ${title} ]\n\n${getGreeting(uNow.hours)}, ${user.name || "Student"}\n\n${msg.replace(/<strong>|<\/strong>/g, "*")}\nNo attendance to report — see you on the next class day!\n\nRegards,\nTeam AttendEase\nhttps://attendease-c7wl.vercel.app/`;
+              // Dynamic holiday/exam/user names are escaped here rather than relying on
+              // `msg`'s <strong> markers — a name containing _ * ` [ would otherwise break
+              // Telegram's Markdown parser and silently drop the whole report.
+              const text = `[ ${escapeMarkdown(title)} ]\n\n${getGreeting(uNow.hours)}, ${escapeMarkdown(user.name || "Student")}\n\n${escapeMarkdown(msg.replace(/<\/?strong>/g, ""))}\nNo attendance to report — see you on the next class day!\n\nRegards,\nTeam AttendEase\nhttps://attendease-c7wl.vercel.app/`;
 
               if (s.telegramEnabled && s.telegramDailyReport && user.telegramChatId)
                 await retry(() => sendTelegram(user.telegramChatId!, text), `tg-report-${user.id}`, results);
@@ -721,8 +750,8 @@ function getTodayStartInTimezone(date: Date, tz: string): Date {
 function formatDailyBrief(schedules: any[], dateString: string): string {
   let t = `📚 *Today's Classes — ${dateString}*\n\n`;
   for (const s of schedules) {
-    t += `🕐 *${s.startTime} - ${s.endTime}*\n   ${s.subject}${s.code ? ` (${s.code})` : ""}`;
-    if (s.room) t += `\n   📍 ${s.room}`;
+    t += `🕐 *${s.startTime} - ${s.endTime}*\n   ${escapeMarkdown(s.subject)}${s.code ? ` (${escapeMarkdown(s.code)})` : ""}`;
+    if (s.room) t += `\n   📍 ${escapeMarkdown(s.room)}`;
     t += "\n\n";
   }
   t += `Total: ${schedules.length} class${schedules.length !== 1 ? "es" : ""} today`;
@@ -736,8 +765,10 @@ function formatDailyBrief(schedules: any[], dateString: string): string {
 function formatDangerAlert(subjects: any[]): string {
   let t = `⚠️ *Attendance Alert*\n\n`;
   for (const s of subjects) {
-    const pct = s.totalClassesHeld > 0 ? Math.round((s.totalPresent / s.totalClassesHeld) * 100) : 0;
-    t += `🔴 *${s.name}*: ${pct}% (need ${s.minAttendancePct || 75}%)\n   ${s.totalPresent}/${s.totalClassesHeld} attended\n\n`;
+    // "late" counts toward attendance everywhere else in the app — include it here too.
+    const effectivePresent = s.totalPresent + (s.totalLate || 0);
+    const pct = s.totalClassesHeld > 0 ? Math.round((effectivePresent / s.totalClassesHeld) * 100) : 0;
+    t += `🔴 *${escapeMarkdown(s.name)}*: ${pct}% (need ${s.minAttendancePct || 75}%)\n   ${effectivePresent}/${s.totalClassesHeld} attended\n\n`;
   }
   return t;
 }
@@ -748,10 +779,12 @@ function formatWeeklyReport(subjects: any[]): string {
   let t = `📊 *Weekly Attendance Report*\n\n`;
   let tA = 0, tC = 0;
   for (const s of subjects) {
-    const pct = s.totalClassesHeld > 0 ? Math.round((s.totalPresent / s.totalClassesHeld) * 100) : 0;
+    // "late" counts toward attendance everywhere else in the app — include it here too.
+    const effectivePresent = s.totalPresent + (s.totalLate || 0);
+    const pct = s.totalClassesHeld > 0 ? Math.round((effectivePresent / s.totalClassesHeld) * 100) : 0;
     const e = pct >= 75 ? "🟢" : pct >= 50 ? "🟡" : "🔴";
-    t += `${e} *${s.name}*: ${pct}% (${s.totalPresent}/${s.totalClassesHeld})\n`;
-    tA += s.totalPresent; tC += s.totalClassesHeld;
+    t += `${e} *${escapeMarkdown(s.name)}*: ${pct}% (${effectivePresent}/${s.totalClassesHeld})\n`;
+    tA += effectivePresent; tC += s.totalClassesHeld;
   }
   t += `\n📈 *Overall: ${tC > 0 ? Math.round((tA / tC) * 100) : 0}%* (${tA}/${tC})`;
   return t;
@@ -767,11 +800,11 @@ function getGreeting(hours: number): string {
 
 function formatDailyReport(classes: any[], present: number, absent: number, unmarked: number, dateString: string, userName: string | null, hours: number): string {
   const greeting = getGreeting(hours);
-  const name = userName || "Student";
+  const name = escapeMarkdown(userName || "Student");
   let t = `[ Daily Attendance Report — ${dateString} ]\n\n${greeting}, ${name}\n\n`;
   for (const c of classes) {
     const icon = c.status === "PRESENT" ? "[✓]" : c.status === "LATE" ? "[⏱]" : c.status === "ABSENT" ? "[✕]" : "[−]";
-    t += `${icon} *${c.subjectName}* (${c.startTime})\n   Status: ${c.status}\n\n`;
+    t += `${icon} *${escapeMarkdown(c.subjectName)}* (${c.startTime})\n   Status: ${c.status}\n\n`;
   }
   t += `\n[ Summary ]\n${present} present, ${absent} absent, ${unmarked} unmarked out of ${classes.length}\n\nRegards,\nTeam AttendEase\nhttps://attendease-c7wl.vercel.app/`;
   return t;

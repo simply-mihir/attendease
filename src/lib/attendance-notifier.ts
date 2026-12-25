@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { sendEmail, formatAttendanceMarkedEmail, formatAttendanceFailedEmail } from "./email";
-import { sendTelegram } from "./telegram";
+import { sendTelegram, escapeMarkdown } from "./telegram";
 import { sendPushNotification } from "./push";
 
 function getGreeting(hours: number): string {
@@ -65,11 +65,13 @@ export async function notifyAttendanceMarked(
     const hours = parseInt(hourStr) || 0;
     
     const greeting = getGreeting(hours);
-    const name = user.name || "Student";
+    // escapeMarkdown: a subject/display name containing _ * ` [ would otherwise break
+    // Telegram's Markdown parser and silently drop this notification (400 from the API).
+    const name = escapeMarkdown(user.name || "Student");
     const statusUpper = status.toUpperCase();
-    
+
     const textTitle = `[ Attendance Marked ]`;
-    const textMsg = `${greeting}, ${name}\n\n${getIconForStatus(statusUpper)} *${subjectName}*\nStatus: ${statusUpper} on ${dateStr}\n\nRegards,\nTeam AttendEase\nhttps://attendease-c7wl.vercel.app/`;
+    const textMsg = `${greeting}, ${name}\n\n${getIconForStatus(statusUpper)} *${escapeMarkdown(subjectName)}*\nStatus: ${statusUpper} on ${dateStr}\n\nRegards,\nTeam AttendEase\nhttps://attendease-c7wl.vercel.app/`;
 
     const promises = [];
 
@@ -125,10 +127,10 @@ export async function notifyAttendanceFailed(
     const hours = parseInt(hourStr) || 0;
     
     const greeting = getGreeting(hours);
-    const name = user.name || "Student";
-    
+    const name = escapeMarkdown(user.name || "Student");
+
     const textTitle = `[ Attendance Update Failed ]`;
-    const textMsg = `${greeting}, ${name}\n\nWe encountered an error while updating your attendance for *${subjectName}*.\nError: ${errorMessage}\n\nPlease try again manually via the AttendEase dashboard.\n\nRegards,\nTeam AttendEase\nhttps://attendease-c7wl.vercel.app/`;
+    const textMsg = `${greeting}, ${name}\n\nWe encountered an error while updating your attendance for *${escapeMarkdown(subjectName)}*.\nError: ${escapeMarkdown(errorMessage)}\n\nPlease try again manually via the AttendEase dashboard.\n\nRegards,\nTeam AttendEase\nhttps://attendease-c7wl.vercel.app/`;
 
     const htmlTitle = `Attendance Update Failed`;
     const promises = [];
@@ -183,8 +185,11 @@ export async function notifyUserModification(
 
     // 1. Telegram
     if (ns.telegramEnabled && user.telegramChatId) {
-      const textTitle = `[ ${title} ]`;
-      promises.push(sendTelegram(user.telegramChatId, `${textTitle}\n\n${message}`).catch(e => console.error("Telegram notify failed", e)));
+      // title/message come from a wide variety of callers (bulk attendance, medical-leave
+      // reason text, chatbot confirmation messages that embed subject names, holiday
+      // names...) — escape here, once, rather than relying on every caller to do it.
+      const textTitle = `[ ${escapeMarkdown(title)} ]`;
+      promises.push(sendTelegram(user.telegramChatId, `${textTitle}\n\n${escapeMarkdown(message)}`).catch(e => console.error("Telegram notify failed", e)));
     }
 
     // 2. Email

@@ -1,12 +1,20 @@
 import { prisma } from "@/lib/db";
+import { getUserTimezone, getUserToday } from "@/lib/timezone";
 
 export async function calcOverallStreak(userId: string): Promise<number> {
-  const today = new Date();
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  // Anchor "today" to the user's own timezone (same as the rest of the app, e.g.
+  // src/app/api/v1/dashboard/route.ts) instead of the server's local date. Using
+  // the server's date here meant that for any user ahead of the server's timezone
+  // (the app defaults users to Asia/Kolkata), the user's freshly-marked attendance
+  // for their current calendar day wasn't considered "today" until the server's
+  // UTC date caught up — making the streak look stale/wrong for several hours daily.
+  const tz = await getUserTimezone(userId);
+  const { dateStr: todayDateStr } = getUserToday(tz);
+  const startOfToday = new Date(todayDateStr);
 
   // Only look back 365 days max — no need to fetch ancient records
   const lookbackDate = new Date(startOfToday);
-  lookbackDate.setDate(lookbackDate.getDate() - 365);
+  lookbackDate.setUTCDate(lookbackDate.getUTCDate() - 365);
 
   // 1. Fetch attendance records, exceptions, and exams within lookback window
   const [allRecords, exceptions, reminderExams, examPeriods] = await Promise.all([
@@ -37,7 +45,7 @@ export async function calcOverallStreak(userId: string): Promise<number> {
     const end = new Date(ep.endDate);
     while (current <= end) {
       examDates.add(current.toISOString().slice(0, 10));
-      current.setDate(current.getDate() + 1);
+      current.setUTCDate(current.getUTCDate() + 1);
     }
   }
 
@@ -69,27 +77,31 @@ export async function calcOverallStreak(userId: string): Promise<number> {
   let overallStreak = 0;
   const checkDate = new Date(startOfToday);
 
-  // Check backwards up to 365 days
+  // Check backwards up to 365 days.
+  // checkDate is anchored at UTC midnight (see startOfToday above), so walk it with
+  // UTC getters/setters throughout — mixing in local-time getDate()/getDay() here
+  // would silently shift every day by one whenever the server's local timezone
+  // isn't UTC.
   for (let i = 0; i < 365; i++) {
-    const dow = checkDate.getDay();
+    const dow = checkDate.getUTCDay();
     const dStr = checkDate.toISOString().slice(0, 10);
 
     // If there is an exam on this day, it's an automatic streak increment!
     if (examDates.has(dStr)) {
       overallStreak++;
-      checkDate.setDate(checkDate.getDate() - 1);
+      checkDate.setUTCDate(checkDate.getUTCDate() - 1);
       continue;
     }
 
     // Saturdays (6) and Sundays (0) are non-working day exceptions
     if (dow === 0 || dow === 6) {
-      checkDate.setDate(checkDate.getDate() - 1);
+      checkDate.setUTCDate(checkDate.getUTCDate() - 1);
       continue;
     }
 
     // College / class exception date (holiday / cancelled)
     if (exceptionDates.has(dStr)) {
-      checkDate.setDate(checkDate.getDate() - 1);
+      checkDate.setUTCDate(checkDate.getUTCDate() - 1);
       continue;
     }
 
@@ -102,7 +114,7 @@ export async function calcOverallStreak(userId: string): Promise<number> {
         overallStreak++;
       } else if (dayData.allCancelledOrHoliday) {
         // Class was cancelled / holiday -> DO NOT break streak! Continue to previous days.
-        checkDate.setDate(checkDate.getDate() - 1);
+        checkDate.setUTCDate(checkDate.getUTCDate() - 1);
         continue;
       }
     } else {
@@ -113,7 +125,7 @@ export async function calcOverallStreak(userId: string): Promise<number> {
       }
     }
 
-    checkDate.setDate(checkDate.getDate() - 1);
+    checkDate.setUTCDate(checkDate.getUTCDate() - 1);
   }
 
   return overallStreak;

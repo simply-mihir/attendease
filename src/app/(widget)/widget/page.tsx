@@ -23,6 +23,12 @@ interface TodayClass {
   statusColor: string;
   attendanceMarked: boolean;
   attendanceStatus: string | null;
+  // GET /api/v1/schedules/today returns `isExtra: true` for classes sourced from a
+  // ScheduleOverride (type "extra"), in which case `scheduleId` is that override's id, not
+  // a real Schedule.id. AttendanceRecord.scheduleId is a real FK to Schedule, so passing an
+  // override id there throws a Prisma FK violation (P2003) — the same scheduleId must be
+  // omitted here as DashboardView.tsx already does for extra classes.
+  isExtra?: boolean;
 }
 
 interface DashboardData {
@@ -74,7 +80,8 @@ export default function WidgetPage() {
   async function quickMark(
     subjectId: string,
     scheduleId: string,
-    status: string
+    status: string,
+    isExtra?: boolean
   ) {
     setMarking(`${subjectId}-${status}`);
     try {
@@ -82,7 +89,9 @@ export default function WidgetPage() {
         method: "POST",
         body: JSON.stringify({
           subjectId,
-          scheduleId,
+          // For an "extra class" entry, scheduleId is a ScheduleOverride id, not a real
+          // Schedule.id — sending it would violate the AttendanceRecord.scheduleId FK.
+          scheduleId: isExtra ? undefined : scheduleId,
           date: getLocalDateStr(),
           status,
           source: "widget",
@@ -198,7 +207,7 @@ export default function WidgetPage() {
             <button
               disabled={!!marking}
               onClick={() =>
-                quickMark(nextClass.subjectId, nextClass.scheduleId, "present")
+                quickMark(nextClass.subjectId, nextClass.scheduleId, "present", nextClass.isExtra)
               }
               className="btn-3d-success py-2 text-sm flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
             >
@@ -207,7 +216,7 @@ export default function WidgetPage() {
             <button
               disabled={!!marking}
               onClick={() =>
-                quickMark(nextClass.subjectId, nextClass.scheduleId, "absent")
+                quickMark(nextClass.subjectId, nextClass.scheduleId, "absent", nextClass.isExtra)
               }
               className="btn-3d-danger py-2 text-sm flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
             >

@@ -74,6 +74,18 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     slug = null;
   }
 
+  // Verify the target semester (if changing) actually belongs to this user — otherwise a
+  // client-supplied semesterId could re-parent this subject under another user's semester,
+  // leaking this subject's data into that semester's view with no ownership check.
+  if (body.semesterId !== undefined && body.semesterId !== existing.semesterId) {
+    const targetSemester = body.semesterId
+      ? await prisma.semester.findFirst({ where: { id: body.semesterId, userId: user.id } })
+      : null;
+    if (body.semesterId && !targetSemester) {
+      return Response.json({ error: "Semester not found" }, { status: 404 });
+    }
+  }
+
   const subject = await prisma.subject.update({
     where: { id: existing.id },
     data: {

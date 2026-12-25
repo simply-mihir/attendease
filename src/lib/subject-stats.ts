@@ -33,8 +33,12 @@ export async function recalcSubjectStats(subjectId: string) {
     take: 200,
   });
 
+  // Only exams that have actually happened (dueDate in the past) should count toward the
+  // streak — without this bound, a future exam reminder (not yet due, isCompleted: false)
+  // sorts ahead of past attendance records and gets counted as an attended "event today",
+  // inflating streakCount for a day that hasn't occurred yet.
   const recentExams = await prisma.reminder.findMany({
-    where: { subjectId, category: "exam", isCompleted: false },
+    where: { subjectId, category: "exam", isCompleted: false, dueDate: { lte: new Date() } },
     select: { dueDate: true }
   });
 

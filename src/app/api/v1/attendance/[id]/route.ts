@@ -15,6 +15,20 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   const body = await req.json();
 
+  // Unlike POST /api/v1/attendance (markAttendanceSchema), this edit path had no
+  // validation at all: an unrecognized or wrongly-cased status (e.g. "PRESENT" — the
+  // casing the service worker/widget send elsewhere, see quick-mark/route.ts) silently
+  // makes the record invisible to recalcSubjectStats's groupBy below, vanishing from
+  // every percentage calculation without any error.
+  const VALID_STATUSES = ["present", "absent", "late", "excused", "cancelled", "holiday"];
+  if (body.status !== undefined) {
+    const normalized = String(body.status).toLowerCase();
+    if (!VALID_STATUSES.includes(normalized)) {
+      return Response.json({ error: `Invalid status. Must be one of: ${VALID_STATUSES.join(", ")}` }, { status: 400 });
+    }
+    body.status = normalized;
+  }
+
   // Create audit log
   await prisma.auditLog.create({
     data: {

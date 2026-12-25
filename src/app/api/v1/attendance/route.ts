@@ -59,33 +59,56 @@ export async function POST(req: NextRequest) {
       return Response.json({ error: "Subject not found" }, { status: 404 });
     }
 
-    const record = await prisma.attendanceRecord.upsert({
-      where: {
-        subjectId_userId_date_scheduleId: {
+    // scheduleId is a real FK to Schedule, so "" is never a valid value for it — a
+    // schedule-less record (e.g. an "extra class" quick-mark, which intentionally omits
+    // scheduleId — see DashboardView.tsx's quickMark) must store scheduleId: null. Prisma's
+    // generated compound-unique input for subjectId_userId_date_scheduleId requires a plain
+    // string though (it rejects null, even though the column itself is nullable), so the
+    // upsert() shortcut can't be used for this case — doing so previously meant the lookup
+    // (on "") could never match the stored row (null), silently INSERTING A DUPLICATE row on
+    // every re-mark/edit instead of updating, double-counting it in recalcSubjectStats.
+    let record;
+    if (scheduleId) {
+      record = await prisma.attendanceRecord.upsert({
+        where: {
+          subjectId_userId_date_scheduleId: {
+            subjectId,
+            userId: user.id,
+            date: new Date(date),
+            scheduleId,
+          },
+        },
+        create: {
           subjectId,
           userId: user.id,
+          scheduleId,
           date: new Date(date),
-          scheduleId: scheduleId || "",
+          status,
+          source: source || "manual",
+          notes,
+          weight,
         },
-      },
-      create: {
-        subjectId,
-        userId: user.id,
-        scheduleId: scheduleId || null,
-        date: new Date(date),
-        status,
-        source: source || "manual",
-        notes,
-        weight,
-      },
-      update: {
-        status,
-        notes,
-        weight,
-        editedAt: new Date(),
-        editedReason: "Updated via mark",
-      },
-    });
+        update: {
+          status,
+          notes,
+          weight,
+          editedAt: new Date(),
+          editedReason: "Updated via mark",
+        },
+      });
+    } else {
+      const existing = await prisma.attendanceRecord.findFirst({
+        where: { subjectId, userId: user.id, date: new Date(date), scheduleId: null },
+      });
+      record = existing
+        ? await prisma.attendanceRecord.update({
+            where: { id: existing.id },
+            data: { status, notes, weight, editedAt: new Date(), editedReason: "Updated via mark" },
+          })
+        : await prisma.attendanceRecord.create({
+            data: { subjectId, userId: user.id, scheduleId: null, date: new Date(date), status, source: source || "manual", notes, weight },
+          });
+    }
 
     const updatedStats = await recalcSubjectStats(subjectId);
 

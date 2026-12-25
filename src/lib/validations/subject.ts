@@ -21,6 +21,15 @@ export const createScheduleSchema = z.object({
   building: z.string().optional(),
 });
 
+export const updateScheduleSchema = z.object({
+  dayOfWeek: z.number().min(0).max(6).optional(),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  room: z.string().nullable().optional(),
+  building: z.string().nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
 export const markAttendanceSchema = z.object({
   subjectId: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

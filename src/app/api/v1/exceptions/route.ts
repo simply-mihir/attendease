@@ -30,6 +30,18 @@ export async function POST(req: NextRequest) {
   if (!user) return unauthorizedResponse();
   const body = await req.json();
 
+  // Verify the subject belongs to this user — otherwise a client could create an exception
+  // referencing another user's subjectId, leaking that subject's name via this user's own
+  // GET /api/v1/exceptions (`include: { subject: { select: { name: true } } }`).
+  if (!body.allSubjects && body.subjectId) {
+    const ownedSubject = await prisma.subject.findFirst({
+      where: { id: body.subjectId, userId: user.id },
+    });
+    if (!ownedSubject) {
+      return Response.json({ error: "Subject not found" }, { status: 404 });
+    }
+  }
+
   const exception = await prisma.classException.create({
     data: {
       userId: user.id,

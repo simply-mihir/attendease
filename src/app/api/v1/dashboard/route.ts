@@ -4,6 +4,7 @@ import { prisma, ensureSchema } from "@/lib/db";
 import { cachedJson, serverCache, invalidateServerCache } from "@/lib/api-cache";
 import { calcOverallStreak } from "@/lib/streak-calc";
 import { getUserTimezone, getUserToday } from "@/lib/timezone";
+import { calculateAttendance } from "@/lib/attendance-calc";
 
 export const dynamic = "force-dynamic";
 
@@ -145,13 +146,23 @@ export async function GET() {
     const pct = s.totalClassesHeld > 0 ? s.currentPercentage : 100;
     const min = s.minAttendancePct || 75;
     const buffer = pct - min;
+    // minAttendancePct is user-configurable in [0, 100]; delegate to calculateAttendance
+    // so the 0%/100% boundary cases (division by zero) are handled in one place.
+    const { canSkipCount, mustAttendCount } = calculateAttendance({
+      totalClasses: s.totalClassesHeld,
+      totalPresent: s.totalPresent,
+      totalLate: s.totalLate,
+      totalAbsent: s.totalAbsent,
+      totalExcused: 0,
+      minRequiredPct: min,
+    });
     return {
       ...s,
       currentPercentage: pct,
       statusColor: buffer >= 10 ? "green" : buffer >= 0 ? "yellow" : "red",
       statusLabel: buffer >= 0 ? "On track" : "Action needed",
-      canSkipCount: Math.max(0, Math.floor((s.totalPresent + s.totalLate - (min / 100) * s.totalClassesHeld) / (min / 100))),
-      mustAttendCount: Math.max(0, Math.ceil(((min / 100) * s.totalClassesHeld - (s.totalPresent + s.totalLate)) / (1 - min / 100))),
+      canSkipCount,
+      mustAttendCount,
     };
   });
 

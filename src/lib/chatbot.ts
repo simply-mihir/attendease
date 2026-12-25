@@ -450,8 +450,14 @@ async function execScheduleOverride(
  const subject = await findSubject(userId, subjectQuery);
  if (!subject) return { error: `Could not find subject "${subjectQuery}".` };
 
- const date = new Date(dateStr + "T00:00:00");
+ // Use UTC-midnight construction (matches how dates are stored/queried everywhere
+ // else in the app, e.g. "T00:00:00Z" in execGetSchedule / cron). Deriving the
+ // day-of-week from the UTC fields keeps it independent of the server's local
+ // timezone, instead of relying on Date#getDay() (which reads the server's local
+ // timezone and could disagree with the stored UTC date).
+ const date = new Date(dateStr + "T00:00:00Z");
  if (isNaN(date.getTime())) return { error: `Invalid date: ${dateStr}` };
+ const dow = date.getUTCDay();
 
  if (action === "swap") {
  if (!swapSubjectQuery) return { error: "Need a second subject for swap." };
@@ -459,10 +465,10 @@ async function execScheduleOverride(
  if (!swapSubject) return { error: `Could not find swap subject "${swapSubjectQuery}".` };
 
  const schedA = await prisma.schedule.findFirst({
- where: { subjectId: subject.id, dayOfWeek: date.getDay(), isActive: true },
+ where: { subjectId: subject.id, dayOfWeek: dow, isActive: true },
  });
  const schedB = await prisma.schedule.findFirst({
- where: { subjectId: swapSubject.id, dayOfWeek: date.getDay(), isActive: true },
+ where: { subjectId: swapSubject.id, dayOfWeek: dow, isActive: true },
  });
 
  await prisma.$transaction([
@@ -488,7 +494,7 @@ async function execScheduleOverride(
  }
 
  const sched = await prisma.schedule.findFirst({
- where: { subjectId: subject.id, dayOfWeek: date.getDay(), isActive: true },
+ where: { subjectId: subject.id, dayOfWeek: dow, isActive: true },
  });
 
  let finalOriginalTime = sched?.startTime || null;
@@ -527,12 +533,15 @@ async function execGetAttendanceHistory(userId: string, subjectQuery?: string, d
  where.subjectId = subject.id;
  }
 
- const records = await prisma.attendanceRecord.findMany({
+ const [records, total] = await Promise.all([
+ prisma.attendanceRecord.findMany({
  where,
  include: { subject: { select: { name: true } } },
  orderBy: { date: "desc" },
  take: 30,
- });
+ }),
+ prisma.attendanceRecord.count({ where }),
+ ]);
 
  return {
  records: records.map((r) => ({
@@ -540,7 +549,7 @@ async function execGetAttendanceHistory(userId: string, subjectQuery?: string, d
  date: r.date.toISOString().slice(0, 10),
  status: r.status,
  })),
- total: records.length,
+ total,
  days,
  };
 }

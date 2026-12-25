@@ -47,7 +47,13 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (name) updateData.name = name;
   if (startDate) updateData.startDate = new Date(startDate);
   if (endDate) updateData.endDate = new Date(endDate);
-  
+
+  const effectiveStart = updateData.startDate ?? semester.startDate;
+  const effectiveEnd = updateData.endDate ?? semester.endDate;
+  if ((startDate || endDate) && new Date(effectiveEnd) <= new Date(effectiveStart)) {
+    return NextResponse.json({ error: "End date must be after start date" }, { status: 400 });
+  }
+
   // Ending a semester
   if (isCurrent === false) {
     updateData.isCurrent = false;

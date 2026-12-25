@@ -11,7 +11,15 @@ export async function middleware(req: NextRequest) {
   }
 
   // Check JWT token (lightweight — no DB call)
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+  // Must match the secret resolution in authOptions.secret (src/lib/auth-options.ts),
+  // otherwise a deployment that only sets AUTH_SECRET gets every request treated as
+  // unauthenticated here even though NextAuth itself validates the session fine.
+  // No hardcoded fallback — see auth-options.ts for why.
+  const secret = process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET;
+  if (!secret) {
+    return new NextResponse("Server misconfigured: NEXTAUTH_SECRET is not set.", { status: 500 });
+  }
+  const token = await getToken({ req, secret });
 
   // Allow the landing page (/) without auth
   if (pathname === "/") {

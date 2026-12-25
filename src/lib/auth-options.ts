@@ -114,5 +114,13 @@ export const authOptions: NextAuthOptions = {
     newUser: "/dashboard",
     error: "/login",
   },
-  secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET || "attendease-secret-key-32-chars-long-fallback-key",
+  // No hardcoded fallback: this source is readable by anyone, so a secret baked
+  // into it isn't a secret — it would let anyone forge valid session JWTs for any
+  // user. Fail loudly instead (see also src/middleware.ts and
+  // src/lib/quick-mark-token.ts, which must use this same env-var chain).
+  secret: (() => {
+    const s = process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET;
+    if (!s) throw new Error("NEXTAUTH_SECRET (or AUTH_SECRET) must be set — refusing to run auth with a secret baked into the source code.");
+    return s;
+  })(),
 };

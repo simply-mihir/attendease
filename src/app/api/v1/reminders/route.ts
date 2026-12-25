@@ -95,6 +95,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Title and dueDate are required" }, { status: 400 });
     }
 
+    // Verify the referenced subject actually belongs to this user — otherwise a client
+    // could link a reminder to another user's subjectId, leaking that subject's name/color/
+    // code through this reminder's `include: { subject }` on every subsequent GET.
+    if (subjectId) {
+      const ownedSubject = await prisma.subject.findFirst({
+        where: { id: subjectId, userId: user.id },
+      });
+      if (!ownedSubject) {
+        return NextResponse.json({ error: "Subject not found" }, { status: 404 });
+      }
+    }
+
     const reminder = await prisma.reminder.create({
       data: {
         userId: user.id,

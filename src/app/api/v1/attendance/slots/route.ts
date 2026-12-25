@@ -14,6 +14,14 @@ export async function GET(req: NextRequest) {
     return Response.json({ error: "Missing subjectId or date" }, { status: 400 });
   }
 
+  // subjectId came from an unauthenticated query param with no ownership check —
+  // any logged-in user could read another user's schedule slot times/weights
+  // for an arbitrary subjectId/date.
+  const subject = await prisma.subject.findFirst({ where: { id: subjectId, userId: user.id } });
+  if (!subject) {
+    return Response.json({ error: "Subject not found" }, { status: 404 });
+  }
+
   const [y, m, d] = dateStr.split("-").map(Number);
   const localDate = new Date(y, m - 1, d);
   const dayOfWeek = localDate.getDay();

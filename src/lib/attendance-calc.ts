@@ -19,6 +19,13 @@ export interface AttendanceResult {
   reasoning: string;
 }
 
+// Subjects allow minAttendancePct in [0, 100] (see src/lib/validations/subject.ts).
+// At the boundaries (0% or 100% required) the skip/attend formulas below divide by
+// zero; cap the result instead of letting Infinity/NaN through — JSON.stringify
+// silently turns Infinity into null, which corrupts every API response that embeds
+// these numbers (dashboard, widget, groups, analytics all render this field raw).
+const UNLIMITED_OR_IMPOSSIBLE_COUNT = 999;
+
 export function calculateAttendance(stats: AttendanceStats): AttendanceResult {
   const { totalClasses, totalPresent, totalLate, minRequiredPct } = stats;
   const effectivePresent = totalPresent + totalLate;
@@ -30,8 +37,18 @@ export function calculateAttendance(stats: AttendanceStats): AttendanceResult {
 
   const req = minRequiredPct / 100;
 
-  const canSkip = buffer >= 0 ? Math.floor((effectivePresent - req * totalClasses) / req) : 0;
-  const mustAttend = buffer < 0 ? Math.ceil((req * totalClasses - effectivePresent) / (1 - req)) : 0;
+  const canSkip =
+    buffer >= 0
+      ? req <= 0
+        ? UNLIMITED_OR_IMPOSSIBLE_COUNT
+        : Math.floor((effectivePresent - req * totalClasses) / req)
+      : 0;
+  const mustAttend =
+    buffer < 0
+      ? req >= 1
+        ? UNLIMITED_OR_IMPOSSIBLE_COUNT
+        : Math.ceil((req * totalClasses - effectivePresent) / (1 - req))
+      : 0;
 
   const canSkipCount = Math.max(0, canSkip);
   const mustAttendCount = Math.max(0, mustAttend);
@@ -40,6 +57,10 @@ export function calculateAttendance(stats: AttendanceStats): AttendanceResult {
   let reasoning = "";
   if (totalClasses === 0) {
     reasoning = `You haven't had any classes yet!`;
+  } else if (req <= 0) {
+    reasoning = `You have ${effectivePresent}/${totalClasses} classes. Your requirement is 0%, so you're always safe no matter how many classes you skip.`;
+  } else if (isInDanger && req >= 1) {
+    reasoning = `You have ${effectivePresent}/${totalClasses} (${Math.round(currentPct * 100) / 100}%). With a 100% attendance requirement, missing even one class means you can never reach ${minRequiredPct}% again.`;
   } else if (isInDanger) {
     const newT = totalClasses + mustAttendCount;
     const newP = effectivePresent + mustAttendCount;

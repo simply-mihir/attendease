@@ -266,7 +266,7 @@ function parseDate(msg: string): Date | null {
     let monthIndex = months.indexOf(monthStr);
     if (monthIndex === -1) monthIndex = monthShort.indexOf(monthStr);
     if (monthIndex !== -1) {
-      return startOfDay(new Date(currentYear, monthIndex, day));
+      return resolveYearRollover(startOfDay(new Date(currentYear, monthIndex, day)), now);
     }
   }
 
@@ -280,7 +280,7 @@ function parseDate(msg: string): Date | null {
     let monthIndex = months.indexOf(monthStr);
     if (monthIndex === -1) monthIndex = monthShort.indexOf(monthStr);
     if (monthIndex !== -1) {
-      return startOfDay(new Date(currentYear, monthIndex, day));
+      return resolveYearRollover(startOfDay(new Date(currentYear, monthIndex, day)), now);
     }
   }
 
@@ -289,21 +289,53 @@ function parseDate(msg: string): Date | null {
   if (slashMatch) {
     const day = parseInt(slashMatch[1]);
     const month = parseInt(slashMatch[2]) - 1;
-    const year = slashMatch[3] ? parseInt(slashMatch[3]) : currentYear;
-    return startOfDay(new Date(year < 100 ? year + 2000 : year, month, day));
+    const yearGiven = !!slashMatch[3];
+    const year = yearGiven ? parseInt(slashMatch[3]) : currentYear;
+    const parsed = startOfDay(new Date(year < 100 ? year + 2000 : year, month, day));
+    // Only roll an inferred year forward — an explicitly typed year (e.g. "05/08/2026")
+    // is left exactly as the user wrote it, even if it's in the past.
+    return yearGiven ? parsed : resolveYearRollover(parsed, now);
   }
 
   return null;
 }
 
+// "August 5"/"5 August"/"5/8" with no year carries an implied year of "now" — but if that
+// date has already passed this year, the user almost certainly means its next occurrence
+// (e.g. saying "moved to August 5th" in December), not a date up to 364 days in the past.
+// Silently creating a schedule override dated in the past means it can never match any
+// future class day, so the reschedule/cancel/extra/swap request quietly does nothing while
+// still reporting success.
+function resolveYearRollover(d: Date, now: Date): Date {
+  if (d < startOfDay(now)) {
+    return new Date(d.getFullYear() + 1, d.getMonth(), d.getDate());
+  }
+  return d;
+}
+
+const MONTH_NAME_PATTERN =
+  "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec";
+
+// Remove date-like substrings ("August 5th", "5 Aug", "05/08/2026") before time-scanning —
+// otherwise the bare day-of-month digit in e.g. "move DBMS to 5 august" is itself matched by
+// the time regex below (hours<=6 with no am/pm is assumed PM), injecting a spurious "17:00"
+// time the user never typed into a reschedule/extra request that only specified a date.
+function stripDateTokens(msg: string): string {
+  return msg
+    .replace(new RegExp(`\\b(?:${MONTH_NAME_PATTERN})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "gi"), " ")
+    .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH_NAME_PATTERN})\\b`, "gi"), " ")
+    .replace(/\b\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/g, " ");
+}
+
 function parseTimes(msg: string): string[] {
   const times: string[] = [];
+  const cleaned = stripDateTokens(msg);
 
   // Match "2pm", "2:30pm", "14:00", "2 pm", "2:30 PM"
   const timeRegex = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|AM|PM)?\b/g;
   let match;
 
-  while ((match = timeRegex.exec(msg)) !== null) {
+  while ((match = timeRegex.exec(cleaned)) !== null) {
     let hours = parseInt(match[1]);
     const minutes = match[2] ? parseInt(match[2]) : 0;
     const ampm = match[3]?.toLowerCase();

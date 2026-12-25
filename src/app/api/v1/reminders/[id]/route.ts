@@ -18,6 +18,17 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       return NextResponse.json({ error: "Reminder not found" }, { status: 404 });
     }
 
+    // Verify the referenced subject belongs to this user before re-linking the reminder
+    // to it (see POST handler in ../route.ts for the same IDOR concern).
+    if (body.subjectId !== undefined && body.subjectId) {
+      const ownedSubject = await prisma.subject.findFirst({
+        where: { id: body.subjectId, userId: user.id },
+      });
+      if (!ownedSubject) {
+        return NextResponse.json({ error: "Subject not found" }, { status: 404 });
+      }
+    }
+
     const updated = await prisma.reminder.update({
       where: { id },
       data: {

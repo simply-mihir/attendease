@@ -54,9 +54,13 @@ export async function POST(req: NextRequest) {
 
     // Call the internal chatbot logic
     const { reply } = await processChatbotMessage(user.id, text, []);
-    
-    // Send response back to Telegram
-    await sendTelegram(chatId, reply);
+
+    // Send response back to Telegram. `reply` is free-form text that's also rendered
+    // as-is in the web chat UI (ScheduleChatbot.tsx) — it isn't known which parts are
+    // intentional Markdown formatting vs. literal user-typed content (subject names,
+    // notes, etc.), so send it as plain text here rather than risk the Telegram API
+    // rejecting the whole message over an unbalanced _ * ` [.
+    await sendTelegram(chatId, reply, false);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

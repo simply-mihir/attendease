@@ -60,6 +60,19 @@ export async function POST(req: NextRequest) {
       where: { userId: user.id, isCurrent: true },
     });
 
+    // Same IDOR concern already fixed in PUT /api/v1/subjects/[id]: a client-supplied
+    // semesterId must belong to this user, or a subject could be created under another
+    // user's semester and leak into their semester view (GET /api/v1/semesters/[id]
+    // includes subjects filtered only by semesterId, with no ownership check).
+    if (parsed.data.semesterId) {
+      const targetSemester = await prisma.semester.findFirst({
+        where: { id: parsed.data.semesterId, userId: user.id },
+      });
+      if (!targetSemester) {
+        return Response.json({ error: "Semester not found" }, { status: 404 });
+      }
+    }
+
     let slug: string | undefined;
     try {
       slug = await uniqueSlug(parsed.data.name, user.id);

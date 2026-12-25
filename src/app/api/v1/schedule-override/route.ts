@@ -22,6 +22,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: parsedManual.error.errors[0].message }, { status: 400 });
       }
 
+      // Verify the subject belongs to this user — otherwise a client could create an
+      // override referencing another user's subjectId, leaking that subject's name/code
+      // into this user's own GET /api/v1/schedule-override list via `include: { subject }`.
+      const ownedSubject = await prisma.subject.findFirst({
+        where: { id: parsedManual.data.subjectId, userId },
+      });
+      if (!ownedSubject) {
+        return NextResponse.json({ error: "Subject not found" }, { status: 404 });
+      }
+
       const override = await prisma.scheduleOverride.create({
         data: {
           userId: userId,
