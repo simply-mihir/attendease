@@ -50,18 +50,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Get subjects. When the caller picks specific subjectIds, the frontend's picker
-    // already only offers the active profile's subjects, so this is mostly for the
-    // "apply to all my subjects" path (no subjectIds) — without this, that one swept in
-    // every subject across every semester/degree profile, not just the active one.
-    const { filter: activeSemesterFilter } = await getActiveSemesterFilter(user.id);
+    // Get subjects. Only apply the active-semester scoping on the "apply to all my
+    // subjects" path (no subjectIds) — without it, that swept in every subject across
+    // every semester/degree profile, not just the active one. When the caller passes
+    // explicit subjectIds, trust them as-is (already userId-scoped, so still safe): a
+    // stale client — e.g. this page left open across a profile switch — could otherwise
+    // have some of its requested subjects silently dropped with no indication why.
     const subjectWhere: Record<string, unknown> = {
       userId: user.id,
       isArchived: false,
-      ...activeSemesterFilter,
     };
     if (subjectIds && subjectIds.length > 0) {
       subjectWhere.id = { in: subjectIds };
+    } else {
+      Object.assign(subjectWhere, (await getActiveSemesterFilter(user.id)).filter);
     }
 
     const subjects = await prisma.subject.findMany({
@@ -96,12 +98,16 @@ export async function POST(req: NextRequest) {
     const upsertPromises: Promise<unknown>[] = [];
     const affectedSubjectIds = new Set<string>();
 
+    // UTC throughout — mixing local-timezone getDay()/setDate() with the UTC date
+    // actually stored in AttendanceRecord could pick the wrong day-of-week's schedules
+    // on a server whose local timezone isn't UTC (same fix as chatbot.ts's
+    // execMarkMedicalLeave / execScheduleOverride).
     for (
       let d = new Date(start);
       d <= end;
-      d.setDate(d.getDate() + 1)
+      d.setUTCDate(d.getUTCDate() + 1)
     ) {
-      const dayOfWeek = d.getDay();
+      const dayOfWeek = d.getUTCDay();
       const matchingSchedules = schedulesByDay.get(dayOfWeek) || [];
       const dateObj = new Date(d.toISOString().slice(0, 10));
 

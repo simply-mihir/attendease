@@ -237,8 +237,12 @@ async function execMarkMedicalLeave(userId: string, startDateStr: string, endDat
   const upsertPromises = [];
   const affectedSubjectIds = new Set<string>();
 
-  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    const dayOfWeek = d.getDay();
+  // UTC throughout (matches execScheduleOverride's convention elsewhere in this file):
+  // mixing local-timezone getDay()/setDate() with the UTC date actually stored in
+  // AttendanceRecord could pick the wrong day-of-week's schedules on a server whose
+  // local timezone isn't UTC.
+  for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+    const dayOfWeek = d.getUTCDay();
     const matchingSchedules = schedulesByDay.get(dayOfWeek) || [];
     const dateObj = new Date(d.toISOString().slice(0, 10));
 
@@ -628,7 +632,9 @@ async function execUndoAction(userId: string, type: string, subjectQuery?: strin
 
   let targetSubjectId: string | undefined;
   if (subjectQuery) {
-    const subject = await findSubject(userId, subjectQuery);
+    // Unscoped: undo should match whatever the chatbot actually marked, even if that
+    // subject belongs to a profile that's no longer active (see findSubject's comment).
+    const subject = await findSubject(userId, subjectQuery, false);
     if (subject) targetSubjectId = subject.id;
   }
 
@@ -721,8 +727,13 @@ async function execUndoAction(userId: string, type: string, subjectQuery?: strin
 
 // ── Helper: fuzzy subject finder ────────────────────────────────
 
-async function findSubject(userId: string, query: string) {
- const { filter: semesterFilter } = await getActiveSemesterFilter(userId);
+// scoped=false skips the active-semester filter — needed by execUndoAction, which
+// resolves a subject NAME to figure out what to revert. If the named subject belongs to
+// a different (now-inactive) profile, the scoped lookup would return null and undo would
+// silently fall back to "no subject filter", reverting whatever most-recent chatbot
+// action it finds instead of the one actually requested.
+async function findSubject(userId: string, query: string, scoped: boolean = true) {
+ const semesterFilter = scoped ? (await getActiveSemesterFilter(userId)).filter : {};
  const subjects = await prisma.subject.findMany({
  where: { userId, isArchived: false, ...semesterFilter },
  });
