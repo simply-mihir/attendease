@@ -6,6 +6,7 @@ import { calculateAttendance, simulateSkip } from "@/lib/attendance-calc";
 import { getUserTimezone, getUserToday } from "@/lib/timezone";
 import { analyzeIntent } from "@/lib/nlp/engine";
 import { getActiveSemesterFilter } from "@/lib/semester-migration";
+import { upsertAttendanceRecord } from "@/lib/attendance-upsert";
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -281,40 +282,20 @@ async function execMarkAttendance(userId: string, subjectQuery: string, status: 
  where: { subjectId: subject.id, dayOfWeek, isActive: true },
  });
 
- // Same scheduleId null/"" mismatch already fixed in /api/v1/attendance/route.ts: the
- // compound-unique lookup must match what `create` actually stores (null, not "" —
- // Prisma's generated type for this composite key also rejects null directly), or a
- // schedule-less mark (no class scheduled today for this subject) can never find its
- // own previously-created row and silently inserts a duplicate on every re-mark.
+ // Same scheduleId null/"" mismatch already fixed in /api/v1/attendance/route.ts.
+ // upsertAttendanceRecord handles both cases, including the narrow race on the null
+ // path (two near-simultaneous chatbot marks for a subject with no class scheduled
+ // today) via a serializable-transaction retry — see its own doc comment.
  const todayDateObj = new Date(todayStr);
- if (schedule) {
-   await prisma.attendanceRecord.upsert({
-     where: {
-       subjectId_userId_date_scheduleId: {
-         subjectId: subject.id,
-         userId,
-         date: todayDateObj,
-         scheduleId: schedule.id,
-       },
-     },
-     create: { subjectId: subject.id, userId, scheduleId: schedule.id, date: todayDateObj, status, source: "chatbot" },
-     update: { status, editedAt: new Date(), editedReason: "Updated via chatbot" },
-   });
- } else {
-   const existing = await prisma.attendanceRecord.findFirst({
-     where: { subjectId: subject.id, userId, date: todayDateObj, scheduleId: null },
-   });
-   if (existing) {
-     await prisma.attendanceRecord.update({
-       where: { id: existing.id },
-       data: { status, editedAt: new Date(), editedReason: "Updated via chatbot" },
-     });
-   } else {
-     await prisma.attendanceRecord.create({
-       data: { subjectId: subject.id, userId, scheduleId: null, date: todayDateObj, status, source: "chatbot" },
-     });
-   }
- }
+ await upsertAttendanceRecord({
+   subjectId: subject.id,
+   userId,
+   date: todayDateObj,
+   scheduleId: schedule?.id ?? null,
+   status,
+   source: "chatbot",
+   editedReason: "Updated via chatbot",
+ });
 
  const updatedStats = await recalcSubjectStats(subject.id);
  await notifyAttendanceMarked(userId, subject.name, status, todayStr);

@@ -4,6 +4,7 @@ import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
 import { bulkAttendanceSchema } from "@/lib/validations/subject";
 import { notifyUserModification } from "@/lib/attendance-notifier";
 import { recalcSubjectStats } from "@/lib/subject-stats";
+import { upsertAttendanceRecord } from "@/lib/attendance-upsert";
 
 export async function POST(req: NextRequest) {
   const user = await getAuthUser();
@@ -31,49 +32,18 @@ export async function POST(req: NextRequest) {
       if (!subject) continue;
 
       // scheduleId is a real FK to Schedule ("" is never valid), so a schedule-less record
-      // must store null — but Prisma's generated compound-unique input for
-      // subjectId_userId_date_scheduleId requires a plain string (rejects null even though
-      // the column is nullable), so upsert()'s shortcut only works when scheduleId is
-      // present. See the same fix/comment in ../route.ts for why this matters: using ""
-      // in the lookup instead of null meant it could never find its own previously-created
-      // row, silently inserting a duplicate on every re-submit instead of updating.
-      let record;
-      if (rec.scheduleId) {
-        record = await prisma.attendanceRecord.upsert({
-          where: {
-            subjectId_userId_date_scheduleId: {
-              subjectId: rec.subjectId,
-              userId: user.id,
-              date: new Date(date),
-              scheduleId: rec.scheduleId,
-            },
-          },
-          create: {
-            subjectId: rec.subjectId,
-            userId: user.id,
-            scheduleId: rec.scheduleId,
-            date: new Date(date),
-            status: rec.status,
-            source: "bulk",
-          },
-          update: {
-            status: rec.status,
-            editedAt: new Date(),
-          },
-        });
-      } else {
-        const existing = await prisma.attendanceRecord.findFirst({
-          where: { subjectId: rec.subjectId, userId: user.id, date: new Date(date), scheduleId: null },
-        });
-        record = existing
-          ? await prisma.attendanceRecord.update({
-              where: { id: existing.id },
-              data: { status: rec.status, editedAt: new Date() },
-            })
-          : await prisma.attendanceRecord.create({
-              data: { subjectId: rec.subjectId, userId: user.id, scheduleId: null, date: new Date(date), status: rec.status, source: "bulk" },
-            });
-      }
+      // must store null. upsertAttendanceRecord handles both cases, including the narrow
+      // race on the null path (see its own doc comment) — the same race this hand-rolled
+      // find-then-write had before.
+      const record = await upsertAttendanceRecord({
+        subjectId: rec.subjectId,
+        userId: user.id,
+        date: new Date(date),
+        scheduleId: rec.scheduleId || null,
+        status: rec.status,
+        source: "bulk",
+        editedReason: "Updated via bulk mark",
+      });
       results.push(record);
       verifiedSubjectIds.add(rec.subjectId);
     }
