@@ -48,11 +48,12 @@
 
 ---
 
-**AttendEase** is an enterprise-grade academic tracker built around three architectural pillars:
+**AttendEase** is an enterprise-grade academic tracker built around four architectural pillars:
 
 1.  **Monolithic Next.js Architecture** for seamless server-side rendering and strict end-to-end type safety.
 2.  **Serverless Cron Jobs** for automated, background dispatching of daily briefs and pre-class alerts.
-3.  **Comprehensive Predictive Analytics** utilizing a "What-If" simulator to project the impact of future attendance deficits.
+3.  **Comprehensive Predictive Analytics** — a "What-If" simulator, a multi-subject skip optimizer, and a semester-end forecast, all projecting the impact of future attendance decisions.
+4.  **Conversational AI Layer** — a hybrid offline-classifier + LLM chatbot that lets every core action (marking attendance, rescheduling, analytics) be driven by natural language or voice.
 
 The service is highly scalable, fully containerized, and surfaces a sophisticated dark-mode glassmorphic user interface.
 
@@ -80,30 +81,42 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
 
 ## 1. Key Features
 
-### Core capabilities
+### Attendance & Academic Management
 -  **Centralized Dashboard** — A comprehensive daily overview displaying scheduled classes and immediate actionable modules (Quick Mark), with live overall %, subject count, streak, and at-risk subject counters.
--  **Subject Administration** — Support for color-coded subject categorization, complex recurring schedules, and archival/restoration processes.
+-  **Subject Administration** — Color-coded subject categorization, complex recurring schedules, per-subject minimum-attendance thresholds, and full archive/restore support for subjects from past semesters.
 -  **Multi-Profile Degree Tracking** — Manage multiple degree programs (e.g. a double major, or a diploma-to-degree transition) as fully isolated profiles, each with its own semesters, subjects, schedules, and statistics — switching profiles instantly re-scopes the entire app.
 -  **Semester Management** — Multi-semester tracking, allowing users to transition between academic terms seamlessly while retaining historical data.
 -  **Exam Period Awareness** — Define exam date ranges per subject. The dashboard automatically swaps "Today's Classes" for an exam countdown with well-wishes, and exams factor directly into streak calculations, the Calendar, and the attendance heatmap.
--  **Social Study Groups** — Create and join friend groups via unique codes to track, compare, and nudge each other's attendance statistics collaboratively.
--  **Academic Reminders** — Comprehensive tracking for assignments, exams, extra classes, and general to-dos, with priority levels and multi-channel notifications.
+-  **Precision Tracking** — Mark attendance as Present, Absent, Late, or Excused (medical leave/holiday), paired with a full audit log (`AuditLog`) of every historical edit, who/when/old-value → new-value.
+-  **Schedule Overrides** — Reschedule, cancel, add an extra class, or swap two subjects for a specific date without touching the recurring weekly timetable.
+-  **Interactive Calendar** — Dedicated week and month views with color-coded status dots and schedule-override indicators for at-a-glance historical attendance tracking.
 -  **Medical Leave Bulk Excusal** — Mark an entire date range as excused across some or all subjects in a single action, for sick days, emergencies, or planned absences.
--  **Precision Tracking** — Options to mark attendance states as Present, Absent, or Late, paired with a robust audit log to track historical modifications.
--  **Interactive Calendar** — Dedicated week and month views with color-coded status dots for at-a-glance historical attendance tracking.
--  **Data Import Engine** — Seamlessly import academic schedules and attendance history from Excel (`.xlsx`) or CSV files, or by snapping a photo of a printed timetable.
--  **Gamification System** — Tracks attendance streaks, unlockable streak/milestone/special badges, and dynamic progress bars to encourage consistent attendance.
--  **AI Chatbot Assistant** — Integrated NLP-driven chatbot allowing natural language operations (e.g., "mark all present", "cancel my 9 AM class") powered by LLM models via OpenRouter and Google Gemini.
--  **Self-Service Account Lifecycle** — Full account deletion with email + password re-confirmation, cascading cleanup of every related record (subjects, schedules, attendance, reminders) in a single transaction.
+-  **Academic Reminders** — Comprehensive tracking for assignments, exams, extra classes, and general to-dos, with priority levels (low/medium/high) and per-channel alert toggles.
+-  **Data Import / Export Engine** — Import schedules and attendance history from Excel (`.xlsx`)/CSV, or by snapping a photo of a printed timetable (AI-powered OCR auto-extracts subjects, days, and times); export the full attendance history (or a single subject's) back out as CSV at any time.
 
-### Engineering depth
--  **Predictive Modeling (Simulator)** — A "what-if" computational engine that allows users to project the statistical impact of attending or missing future scheduled classes.
+### AI & Predictive Intelligence
+-  **AI Chatbot Assistant** — A floating assistant that understands natural-language commands ("mark all present", "cancel my 9 AM class", "can I bunk 3 classes?"), with voice input via the Web Speech API. A fast offline classifier resolves common requests instantly; an LLM (via OpenRouter / Google Gemini) handles complex, chained, or date-sensitive ones — see [3.3](#33-ai-chatbot-command-processing) for the full pipeline.
+-  **Predictive Modeling (Simulator)** — A "what-if" computational engine that projects the statistical impact of attending or missing a chosen number of future classes for a subject.
 -  **Smart Skip Optimizer** — Computes the maximum number of classes that can safely be skipped *across all subjects simultaneously*, while staying above every subject's individual minimum threshold.
 -  **Attendance Forecast** — Projects each subject's attendance percentage through semester end using historical day-of-week attendance patterns, flagging subjects unlikely to pass and identifying consistently weak days.
--  **Deficit Calculator** — Computes exact thresholds for maximum permissible absences or the required consecutive classes needed to recover from a deficit.
--  **Telegram Integration** — Leverages the Telegram Bot API to deliver zero-cost, unlimited pre-class alerts, attendance danger warnings, and comprehensive weekly reports directly to the user's device.
--  **Native Browser Push** — Utilizes the Web Push API (VAPID) to send native, OS-level notifications to desktop and mobile clients.
--  **Progressive Web Application (PWA)** — Fully installable on iOS and Android devices, supporting offline capabilities and aggressive caching via Service Workers.
+-  **Deficit Calculator & Goal Mode** — Computes exact thresholds for maximum permissible absences or classes needed to recover from a deficit, or set a single overall target (or a custom per-subject target) and get a daily action plan of exactly which classes to attend.
+
+### Gamification & Social
+-  **Streaks & Badges** — Tracks daily attendance streaks and unlocks streak, milestone, and special-achievement badges, with dynamic progress bars toward the next one.
+-  **Achievements Dashboard** — A dedicated page to browse all earned and locked badges by category (Streak / Milestone / Special), with total classes attended and current streak at a glance.
+-  **Social Study Groups** — Create or join friend groups via a shareable 6-character code, compare members' overall attendance side-by-side, and send a "nudge" to a lagging friend.
+
+### Notifications & Integrations
+-  **Telegram Integration** — Leverages the Telegram Bot API to deliver zero-cost, unlimited pre-class alerts, attendance danger warnings, and comprehensive weekly reports directly to the user's device, linked in one tap from Settings.
+-  **Native Browser Push** — Utilizes the Web Push API (VAPID) to send native, OS-level notifications to desktop and mobile clients, with explicit in-app guidance when push requires installing the PWA first (iOS Safari).
+-  **Email Digests** — Daily briefings and weekly attendance reports dispatched via Resend, in addition to (or instead of) Telegram/push, independently toggled per channel.
+-  **Granular Notification Preferences** — Per-channel (Telegram / Email / Push / in-app alarm) toggles for every alert type, managed from a single Settings panel.
+
+### Account, Security & Platform
+-  **Flexible Authentication** — Sign in with Google OAuth, GitHub OAuth, or email + password (bcrypt-hashed), all backed by NextAuth with JWT sessions.
+-  **Self-Service Account Lifecycle** — Full account deletion with email + password re-confirmation, cascading cleanup of every related record (subjects, schedules, attendance, reminders, push subscriptions) in a single transaction.
+-  **Progressive Web Application (PWA)** — Fully installable on iOS and Android devices, with offline support and aggressive asset caching via a Service Worker.
+-  **Home-Screen Quick View Widget** — A lightweight, chrome-free standalone page (installable as a PWA shortcut) showing today's classes and overall % for one-tap attendance marking without opening the full app.
 
 ### 1.1 Screenshots
 
@@ -410,8 +423,23 @@ flowchart TD
 | :--- | :--- | :--- |
 | `id` | `cuid` | PK |
 | `date` | `DateTime` | `db.Date` |
-| `status` | `varchar` | Present, Absent, Late |
-| `source` | `varchar` | e.g. "manual", "quick-mark" |
+| `status` | `varchar` | Present, Absent, Late, Excused |
+| `source` | `varchar` | e.g. "manual", "quick-mark", "chatbot" |
+| `scheduleId` | `cuid?` | Nullable FK — null for ad-hoc/schedule-less marks |
+
+### Full Schema Overview
+
+The four tables above are the core of the attendance model; the complete schema spans **21 models**. Grouped by concern:
+
+| Group | Models | Purpose |
+| :--- | :--- | :--- |
+| Auth | `Account`, `Session`, `VerificationToken`, `User` | NextAuth adapter tables + the user record (OAuth and credentials-based) |
+| Academic Structure | `DegreeProfile`, `Semester`, `Subject`, `Schedule`, `ExamPeriod` | Degree-profile isolation, semester terms, subjects, recurring weekly timetable, exam date ranges |
+| Attendance & History | `AttendanceRecord`, `ScheduleOverride`, `ClassException`, `Holiday`, `AuditLog` | Daily records, one-off reschedule/cancel/extra/swap overrides, declared holidays, and a full edit-history log |
+| Notifications | `NotificationSetting`, `PushSubscription`, `SentNotification`, `Reminder` | Per-channel preferences, Web Push subscriptions, dispatch dedup records, and user-created reminders |
+| Gamification & Social | `Achievement`, `FriendGroup`, `FriendGroupMember` | Earned badges, friend groups, and group membership/stats |
+
+See [`prisma/schema.prisma`](prisma/schema.prisma) for the authoritative, fully-annotated schema.
 
 ---
 
