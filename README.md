@@ -8,7 +8,7 @@
       <img src="https://img.shields.io/badge/Live_Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo">
     </a>
     <a href="https://github.com/simply-mihir/attendease/releases">
-      <img src="https://img.shields.io/badge/Latest_Release-v1.1.0-2ea44f?style=for-the-badge&logo=github&logoColor=white" alt="Latest Release">
+      <img src="https://img.shields.io/badge/Latest_Release-v1.2.0-2ea44f?style=for-the-badge&logo=github&logoColor=white" alt="Latest Release">
     </a>
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/License-Restricted-red?style=for-the-badge" alt="License">
@@ -62,6 +62,7 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
 
 1. [Key Features](#1-key-features)
    - 1.1 [Screenshots](#11-screenshots)
+   - 1.2 [Mobile Experience](#12-mobile-experience)
 2. [System Architecture](#2-system-architecture)
 3. [Flow Diagrams](#3-flow-diagrams)
    - 3.1 [User Interaction Workflow](#31-user-interaction-workflow)
@@ -78,25 +79,36 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
 ## 1. Key Features
 
 ### Core capabilities
--  **Centralized Dashboard** — A comprehensive daily overview displaying scheduled classes and immediate actionable modules (Quick Mark).
+-  **Centralized Dashboard** — A comprehensive daily overview displaying scheduled classes and immediate actionable modules (Quick Mark), with live overall %, subject count, streak, and at-risk subject counters.
 -  **Subject Administration** — Support for color-coded subject categorization, complex recurring schedules, and archival/restoration processes.
+-  **Multi-Profile Degree Tracking** — Manage multiple degree programs (e.g. a double major, or a diploma-to-degree transition) as fully isolated profiles, each with its own semesters, subjects, schedules, and statistics — switching profiles instantly re-scopes the entire app.
 -  **Semester Management** — Multi-semester tracking, allowing users to transition between academic terms seamlessly while retaining historical data.
--  **Social Study Groups** — Create and join friend groups via unique codes to track and compare attendance statistics collaboratively.
--  **Academic Reminders** — Comprehensive tracking for assignments, exams, and extra classes with priority levels and multi-channel notifications.
+-  **Exam Period Awareness** — Define exam date ranges per subject. The dashboard automatically swaps "Today's Classes" for an exam countdown with well-wishes, and exams factor directly into streak calculations, the Calendar, and the attendance heatmap.
+-  **Social Study Groups** — Create and join friend groups via unique codes to track, compare, and nudge each other's attendance statistics collaboratively.
+-  **Academic Reminders** — Comprehensive tracking for assignments, exams, extra classes, and general to-dos, with priority levels and multi-channel notifications.
+-  **Medical Leave Bulk Excusal** — Mark an entire date range as excused across some or all subjects in a single action, for sick days, emergencies, or planned absences.
 -  **Precision Tracking** — Options to mark attendance states as Present, Absent, or Late, paired with a robust audit log to track historical modifications.
 -  **Interactive Calendar** — Dedicated week and month views with color-coded status dots for at-a-glance historical attendance tracking.
--  **Data Import Engine** — Seamlessly import academic schedules and attendance history from Excel (`.xlsx`) or CSV files directly into the database.
--  **Gamification System** — Tracks attendance streaks, renders dynamic progress bars, and uses shimmer animations to encourage consistent attendance.
--  **AI Chatbot Assistant** — Integrated NLP-driven chatbot allowing natural language operations (e.g., "mark all present", "cancel my 9 AM class") powered by LLM models via OpenRouter.
+-  **Data Import Engine** — Seamlessly import academic schedules and attendance history from Excel (`.xlsx`) or CSV files, or by snapping a photo of a printed timetable.
+-  **Gamification System** — Tracks attendance streaks, unlockable streak/milestone/special badges, and dynamic progress bars to encourage consistent attendance.
+-  **AI Chatbot Assistant** — Integrated NLP-driven chatbot allowing natural language operations (e.g., "mark all present", "cancel my 9 AM class") powered by LLM models via OpenRouter and Google Gemini.
+-  **Self-Service Account Lifecycle** — Full account deletion with email + password re-confirmation, cascading cleanup of every related record (subjects, schedules, attendance, reminders) in a single transaction.
 
 ### Engineering depth
 -  **Predictive Modeling (Simulator)** — A "what-if" computational engine that allows users to project the statistical impact of attending or missing future scheduled classes.
+-  **Smart Skip Optimizer** — Computes the maximum number of classes that can safely be skipped *across all subjects simultaneously*, while staying above every subject's individual minimum threshold.
+-  **Attendance Forecast** — Projects each subject's attendance percentage through semester end using historical day-of-week attendance patterns, flagging subjects unlikely to pass and identifying consistently weak days.
 -  **Deficit Calculator** — Computes exact thresholds for maximum permissible absences or the required consecutive classes needed to recover from a deficit.
 -  **Telegram Integration** — Leverages the Telegram Bot API to deliver zero-cost, unlimited pre-class alerts, attendance danger warnings, and comprehensive weekly reports directly to the user's device.
 -  **Native Browser Push** — Utilizes the Web Push API (VAPID) to send native, OS-level notifications to desktop and mobile clients.
 -  **Progressive Web Application (PWA)** — Fully installable on iOS and Android devices, supporting offline capabilities and aggressive caching via Service Workers.
 
 ### 1.1 Screenshots
+
+<p align="center">
+  <img src="docs/images/subjects.png" alt="AttendEase subjects — per-subject attendance cards with color coding and photo import" width="900"><br/>
+  <sub><b>Subjects</b> — color-coded per-subject cards with live percentage, status, and classes-held counts.</sub>
+</p>
 
 <p align="center">
   <img src="docs/images/analytics.png" alt="AttendEase analytics — subject comparison, safe/warning/danger status distribution" width="900"><br/>
@@ -107,6 +119,68 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
   <img src="docs/images/calendar.png" alt="AttendEase calendar — weekly view with color-coded classes per subject" width="900"><br/>
   <sub><b>Calendar</b> — week view with schedule overrides (reschedule/swap/extra) reflected per day.</sub>
 </p>
+
+<p align="center">
+  <img src="docs/images/exam-banner.png" alt="AttendEase dashboard during an active exam period, showing a well-wishes banner instead of today's classes" width="900"><br/>
+  <sub><b>Exam-Aware Dashboard</b> — "Today's Classes" automatically becomes an exam countdown during an active exam period.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/achievements.png" alt="AttendEase achievements — earned streak, milestone, and special badges" width="900"><br/>
+  <sub><b>Achievements & Badges</b> — streak, milestone, and special badges that unlock as attendance habits build up.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/groups.png" alt="AttendEase friend groups — shared attendance stats and nudges" width="900"><br/>
+  <sub><b>Friend Groups</b> — join via a 6-character code to compare attendance and send nudges.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/reminders.png" alt="AttendEase reminders — assignments, extra classes, exams, and other tasks" width="900"><br/>
+  <sub><b>Reminders & Tasks</b> — assignments, extra classes, exams, and general to-dos with priority levels and multi-channel alerts.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/medical-leave.png" alt="AttendEase medical leave — bulk-excuse a date range across selected subjects" width="900"><br/>
+  <sub><b>Medical Leave</b> — bulk-mark a date range as excused across all or selected subjects.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/simulator.png" alt="AttendEase what-if simulator — project the impact of skipping or attending future classes" width="900"><br/>
+  <sub><b>What-If Simulator</b> — project the statistical impact of skipping or attending upcoming classes.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/optimizer.png" alt="AttendEase skip optimizer — safely distributes skippable classes across subjects" width="900"><br/>
+  <sub><b>Smart Skip Optimizer</b> — finds the safest classes to skip across every subject at once, while staying above each minimum.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/forecast.png" alt="AttendEase attendance forecast — projected attendance per subject through semester end" width="900"><br/>
+  <sub><b>Attendance Forecast</b> — projects attendance through semester end from historical day-of-week patterns.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/settings.png" alt="AttendEase settings — account, notifications, semesters, export, goal mode, and the danger-zone account deletion" width="900"><br/>
+  <sub><b>Settings</b> — account, notifications, semesters, data export, goal mode, and self-service account deletion.</sub>
+</p>
+
+### 1.2 Mobile Experience
+
+AttendEase is a fully installable PWA with a dedicated mobile layout — bottom tab navigation, swipeable attendance cards, and touch-safe tap targets throughout.
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <img src="docs/images/mobile-dashboard.png" alt="AttendEase mobile dashboard with bottom navigation" width="280"><br/>
+      <sub><b>Mobile Dashboard</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/mobile-calendar.png" alt="AttendEase mobile calendar week view" width="280"><br/>
+      <sub><b>Mobile Calendar</b></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
