@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
+import { linkOrphanSemestersToProfile } from "@/lib/semester-migration";
 
 export async function GET() {
   const user = await getAuthUser();
   if (!user) return unauthorizedResponse();
+
+  await linkOrphanSemestersToProfile(user.id);
 
   const profiles = await prisma.degreeProfile.findMany({
     where: { userId: user.id },

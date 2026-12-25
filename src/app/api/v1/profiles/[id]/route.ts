@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getAuthUser, unauthorizedResponse } from "@/lib/auth";
+import { pickSemesterToActivate } from "@/lib/semester-migration";
 
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getAuthUser();
@@ -29,10 +30,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       where: { userId: user.id, isCurrent: true },
       data: { isCurrent: false },
     });
-    const targetSemester = await prisma.semester.findFirst({
-      where: { userId: user.id, degreeProfileId: id },
-      orderBy: { createdAt: "desc" },
-    });
+    const targetSemester = await pickSemesterToActivate(user.id, id);
     if (targetSemester) {
       await prisma.semester.update({ where: { id: targetSemester.id }, data: { isCurrent: true } });
     }
@@ -73,10 +71,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       where: { userId: user.id, isCurrent: true },
       data: { isCurrent: false },
     });
-    const targetSemester = await prisma.semester.findFirst({
-      where: { userId: user.id, degreeProfileId: remaining.id },
-      orderBy: { createdAt: "desc" },
-    });
+    const targetSemester = await pickSemesterToActivate(user.id, remaining.id);
     if (targetSemester) {
       await prisma.semester.update({ where: { id: targetSemester.id }, data: { isCurrent: true } });
     }

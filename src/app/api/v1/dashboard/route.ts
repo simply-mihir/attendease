@@ -120,11 +120,19 @@ export async function GET() {
 
   const userName = dbUser?.name || user.name || "Student";
 
-  // Fallback: if semester filter returned 0 subjects but user has subjects, show all
+  // Fallback: link truly orphaned subjects (semesterId: null — e.g. created before any
+  // semester existed) into the active semester, and show them in the meantime.
+  //
+  // This used to match every subject NOT in the active semester (semesterId: { not:
+  // activeSemester.id }), not just true orphans — harmless back when a user could only
+  // ever have one semester "line", but with degree profiles now able to coexist, a
+  // brand-new profile's brand-new semester legitimately starts with 0 subjects. That
+  // broader match would have reassigned EVERY other profile's subjects into it the
+  // moment its dashboard loaded, silently merging unrelated profiles' data.
   let finalSubjects = subjects;
   if (subjects.length === 0 && activeSemester) {
     finalSubjects = await prisma.subject.findMany({
-      where: { userId: user.id, isArchived: false },
+      where: { userId: user.id, isArchived: false, semesterId: null },
       select: {
         id: true, name: true, code: true, colorHex: true, icon: true,
         totalClassesHeld: true, totalPresent: true, totalLate: true,
@@ -132,10 +140,9 @@ export async function GET() {
         streakCount: true, longestStreak: true, semesterId: true,
       },
     });
-    // Auto-fix: link orphan subjects to the active semester
     if (finalSubjects.length > 0) {
       await prisma.subject.updateMany({
-        where: { userId: user.id, isArchived: false, semesterId: { not: activeSemester.id } },
+        where: { userId: user.id, isArchived: false, semesterId: null },
         data: { semesterId: activeSemester.id },
       });
     }

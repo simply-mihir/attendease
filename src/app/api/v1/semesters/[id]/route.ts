@@ -66,6 +66,22 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       data: { isCurrent: false },
     });
     updateData.isCurrent = true;
+
+    // Keep DegreeProfile.isCurrent in sync with the reverse direction too (switching
+    // profiles already re-points the current semester — see profiles/[id]/route.ts).
+    // Without this, directly activating a semester that belongs to a different profile
+    // than the one currently selected leaves them pointing at different profiles: the
+    // switcher shows one profile while the dashboard shows another's data.
+    if (semester.degreeProfileId) {
+      await prisma.degreeProfile.updateMany({
+        where: { userId: user.id, isCurrent: true },
+        data: { isCurrent: false },
+      });
+      await prisma.degreeProfile.update({
+        where: { id: semester.degreeProfileId },
+        data: { isCurrent: true },
+      });
+    }
   }
 
   const updated = await prisma.semester.update({
