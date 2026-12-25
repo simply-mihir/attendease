@@ -1,8 +1,8 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useSession } from "next-auth/react";
-import { Bell, Calendar, Download, Moon, ChevronRight, Trophy, Edit2, HeartPulse, Target, Send, Check } from "lucide-react";
+import { useSession, signOut } from "next-auth/react";
+import { Bell, Calendar, Download, Moon, ChevronRight, Trophy, Edit2, HeartPulse, Target, Send, Check, AlertTriangle, Trash2 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserAvatar, AvatarPicker } from "@/components/UserAvatar";
 import { apiFetch } from "@/hooks/useApi";
@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const user = session?.user;
 
   const { data: telegramData } = useSWRFetch<{ connected: boolean; username: string | null; connectUrl: string }>("/telegram/connect");
+  const { data: accountData } = useSWRFetch<{ hasPassword: boolean }>("/account");
 
   const [showEditModal, setShowEditModal] = useState(false);
   const [editName, setEditName] = useState("");
@@ -30,6 +31,27 @@ export default function SettingsPage() {
   const [editImage, setEditImage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  async function handleDeleteAccount() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await apiFetch("/account", {
+        method: "DELETE",
+        body: JSON.stringify({ confirmEmail: deleteConfirmEmail, password: deletePassword || undefined }),
+      });
+      await signOut({ callbackUrl: "/" });
+    } catch (err: any) {
+      setDeleteError(err.message || "Failed to delete account");
+      setDeleting(false);
+    }
+  }
 
   function openEditModal() {
     setEditName(user?.name || "");
@@ -219,6 +241,27 @@ export default function SettingsPage() {
         </div>
       </StaggerGrid>
 
+      {/* Danger Zone */}
+      <div className="rounded-2xl border-2 border-dashed border-red-600/40 p-5 bg-red-600/5 dark:bg-red-600/10">
+        <div className="flex items-center gap-2 mb-3">
+          <AlertTriangle className="w-5 h-5 text-red-600" />
+          <h3 className="text-sm font-black uppercase tracking-wider text-red-600">Danger Zone</h3>
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="font-bold text-[#1a1a2e] dark:text-white">Delete Account</p>
+            <p className="text-xs text-text-muted mt-0.5">Permanently deletes your account and every subject, schedule, attendance record, and reminder tied to it. This cannot be undone.</p>
+          </div>
+          <button
+            onClick={() => { setDeleteConfirmEmail(""); setDeletePassword(""); setDeleteError(""); setShowDeleteModal(true); }}
+            className="flex items-center justify-center gap-2 rounded-xl border-2 border-red-700 bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-[0_3px_0_0_#991b1b] hover:translate-y-[2px] hover:shadow-[0_1px_0_0_#991b1b] active:translate-y-[3px] active:shadow-none transition-all duration-150 cursor-pointer whitespace-nowrap"
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete Account
+          </button>
+        </div>
+      </div>
+
       {/* Edit Profile Modal */}
       {showEditModal && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
@@ -247,6 +290,60 @@ export default function SettingsPage() {
             <div className="flex gap-3 pt-4">
               <button onClick={() => setShowEditModal(false)} className="flex-1 rounded-xl border-2 py-2.5 text-sm font-bold transition-all duration-150 cursor-pointer border-gray-200 bg-white text-[#4a4a5a] shadow-[0_3px_0_0_#d1d5db] hover:translate-y-[2px] hover:shadow-[0_1px_0_0_#d1d5db] dark:border-[#2a2a3d] dark:bg-[#141425] dark:text-[#c4c4d4] dark:shadow-[0_3px_0_0_#0d0d1a]">Cancel</button>
               <button onClick={handleSaveProfile} disabled={saving} className="flex-1 rounded-xl border-2 py-2.5 text-sm font-bold transition-all duration-150 cursor-pointer border-[#304bc9] bg-[#4361ee] text-white shadow-[0_3px_0_0_#304bc9] hover:translate-y-[2px] hover:shadow-[0_1px_0_0_#304bc9] disabled:opacity-50">{saving ? "Saving..." : "Save"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Account Modal */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md overflow-y-auto">
+          <div className="rounded-2xl border-2 p-6 max-w-md w-full my-8 shadow-2xl animate-fade-in space-y-4 border-red-600/40 bg-white shadow-[0_6px_0_0_#991b1b] dark:bg-[#141425] dark:shadow-[0_6px_0_0_#7f1d1d]">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-600/15 text-red-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <h3 className="text-xl font-black text-text">Delete Account</h3>
+            </div>
+            <p className="text-sm font-semibold text-text-secondary">
+              This permanently deletes your account and everything tied to it — subjects, schedules, attendance history, reminders, streaks, and friend group memberships. There is no undo.
+            </p>
+            {deleteError && <p className="text-[#ef476f] text-xs font-bold bg-[#ef476f]/10 p-2.5 rounded-xl border-2 border-[#ef476f]/30">{deleteError}</p>}
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-black text-text mb-1">
+                  Type <span className="font-mono">{user?.email}</span> to confirm
+                </label>
+                <input
+                  type="email"
+                  value={deleteConfirmEmail}
+                  onChange={e => setDeleteConfirmEmail(e.target.value)}
+                  autoComplete="off"
+                  className="w-full rounded-xl border-2 px-4 py-3 text-sm font-bold transition-all duration-150 border-gray-200 bg-white text-[#1a1a2e] shadow-[0_3px_0_0_#d1d5db] focus:border-red-600 focus:outline-none focus:ring-4 focus:ring-red-600/20 dark:border-[#2a2a3d] dark:bg-[#0d0d1a] dark:text-white dark:shadow-[0_3px_0_0_#0d0d1a]"
+                />
+              </div>
+              {accountData?.hasPassword && (
+                <div>
+                  <label className="block text-xs font-black text-text mb-1">Confirm your password</label>
+                  <input
+                    type="password"
+                    value={deletePassword}
+                    onChange={e => setDeletePassword(e.target.value)}
+                    autoComplete="current-password"
+                    className="w-full rounded-xl border-2 px-4 py-3 text-sm font-bold transition-all duration-150 border-gray-200 bg-white text-[#1a1a2e] shadow-[0_3px_0_0_#d1d5db] focus:border-red-600 focus:outline-none focus:ring-4 focus:ring-red-600/20 dark:border-[#2a2a3d] dark:bg-[#0d0d1a] dark:text-white dark:shadow-[0_3px_0_0_#0d0d1a]"
+                  />
+                </div>
+              )}
+            </div>
+            <div className="flex gap-3 pt-2">
+              <button onClick={() => setShowDeleteModal(false)} disabled={deleting} className="flex-1 rounded-xl border-2 py-2.5 text-sm font-bold transition-all duration-150 cursor-pointer border-gray-200 bg-white text-[#4a4a5a] shadow-[0_3px_0_0_#d1d5db] hover:translate-y-[2px] hover:shadow-[0_1px_0_0_#d1d5db] dark:border-[#2a2a3d] dark:bg-[#141425] dark:text-[#c4c4d4] dark:shadow-[0_3px_0_0_#0d0d1a] disabled:opacity-50">Cancel</button>
+              <button
+                onClick={handleDeleteAccount}
+                disabled={deleting || deleteConfirmEmail.trim().toLowerCase() !== (user?.email || "").toLowerCase() || (accountData?.hasPassword && !deletePassword)}
+                className="flex-1 rounded-xl border-2 py-2.5 text-sm font-bold transition-all duration-150 cursor-pointer border-red-800 bg-red-600 text-white shadow-[0_3px_0_0_#991b1b] hover:translate-y-[2px] hover:shadow-[0_1px_0_0_#991b1b] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {deleting ? "Deleting..." : "Delete Forever"}
+              </button>
             </div>
           </div>
         </div>

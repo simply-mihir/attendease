@@ -11,3 +11,10 @@ export const loginSchema = z.object({
   email: z.string().email("Invalid email"),
   password: z.string().min(1, "Password is required"),
 });
+
+export const deleteAccountSchema = z.object({
+  confirmEmail: z.string().email("Invalid email"),
+  // Only required for accounts that have a password set (OAuth-only accounts have none
+  // to verify) — enforced in the route handler itself, since it depends on the user.
+  password: z.string().optional(),
+});
