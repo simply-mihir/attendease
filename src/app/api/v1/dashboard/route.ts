@@ -24,8 +24,20 @@ export async function GET() {
     include: { holidays: true, examPeriods: true },
   });
 
-  // Build semester filter — try active semester first, fall back to all subjects
-  const semesterFilter = activeSemester ? { semesterId: activeSemester.id } : {};
+  // Build semester filter — try active semester first, fall back to all subjects.
+  // That "show everything" fallback only stays safe for users who've never used degree
+  // profiles (at most one semester "line", so there's nothing to leak). Once a user has
+  // profiles, having no active semester means the *current profile* just doesn't have
+  // one yet (e.g. a brand-new profile) — falling back to unfiltered would instead show
+  // every other profile's subjects too, defeating the point of switching profiles.
+  const hasProfiles = activeSemester
+    ? true // irrelevant when we already have a semester to filter by
+    : (await prisma.degreeProfile.count({ where: { userId: user.id } })) > 0;
+  const semesterFilter = activeSemester
+    ? { semesterId: activeSemester.id }
+    : hasProfiles
+    ? { semesterId: "__no_active_semester__" } // matches nothing — current profile has no semester yet
+    : {};
 
   // 7 parallel queries including overall streak, orphan count, and extra classes
   const [dbUser, subjects, todayRecords, schedules, currentStreak, orphanCount, extraClasses] = await Promise.all([
@@ -65,7 +77,9 @@ export async function GET() {
     }),
     prisma.schedule.findMany({
       where: {
-        subject: { userId: user.id, isArchived: false },
+        // Scoped the same way as the subjects list above — otherwise "Today's Classes"
+        // kept showing every profile's schedule regardless of which one was active.
+        subject: { userId: user.id, isArchived: false, ...semesterFilter },
         dayOfWeek,
       },
       include: {
@@ -96,7 +110,11 @@ export async function GET() {
         userId: user.id,
         date: todayDateForQuery,
         type: "extra",
-        ...(activeSemester ? { subject: { semesterId: activeSemester.id } } : {}),
+        // Same semesterFilter as above — the previous activeSemester-only check had the
+        // same gap: when there's no active semester because the current *profile* just
+        // doesn't have one yet, this fell through to showing every profile's "extra"
+        // classes for today instead of none.
+        subject: { ...semesterFilter },
       },
       include: {
         subject: {
