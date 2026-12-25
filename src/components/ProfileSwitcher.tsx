@@ -152,7 +152,7 @@ export function ProfileSwitcher() {
       {/* Add Profile Modal */}
       {showAddModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto"
           style={{
             backgroundColor: "rgba(0, 0, 0, 0.6)",
             animation: "onboard-in 0.25s ease-out forwards",
@@ -163,8 +163,12 @@ export function ProfileSwitcher() {
             @keyframes modal-up { from { opacity: 0; transform: translateY(16px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
           `}</style>
 
+          {/* 4 required fields + select — on mobile the on-screen keyboard can push the
+              submit button below the fold; my-8 + the backdrop's overflow-y-auto above
+              let the whole modal scroll into view instead of clipping it unreachably
+              (same fix as OnboardingModal.tsx, which has the same form shape). */}
           <div
-            className="rounded-3xl p-6 max-w-md w-full shadow-[0_12px_0_0_#d1d5db] dark:shadow-[0_12px_0_0_#0d0d1a] space-y-4 bg-white border-2 border-gray-200 dark:bg-[#141425] dark:border-[#2a2a3d]"
+            className="rounded-3xl p-6 max-w-md w-full shadow-[0_12px_0_0_#d1d5db] dark:shadow-[0_12px_0_0_#0d0d1a] space-y-4 bg-white border-2 border-gray-200 dark:bg-[#141425] dark:border-[#2a2a3d] my-8"
             style={{ animation: "modal-up 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards" }}
           >
             <div className="flex items-center justify-between">

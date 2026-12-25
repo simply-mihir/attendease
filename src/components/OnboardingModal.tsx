@@ -43,7 +43,7 @@ export function OnboardingModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 overflow-y-auto"
       style={{
         backgroundColor: "rgba(0, 0, 0, 0.6)",
         animation: "onboard-in 0.4s ease-out forwards",
@@ -60,8 +60,13 @@ export function OnboardingModal() {
         }
       `}</style>
 
+      {/* This is a mandatory form (4 required fields) — on mobile, the on-screen
+          keyboard shrinks the visible viewport enough that the submit button can end
+          up below the fold. my-8 + the backdrop's own overflow-y-auto above lets the
+          whole modal scroll into view instead of clipping it with no way to reach
+          the button. */}
       <div
-        className="glass-strong rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 border border-purple-500/30"
+        className="glass-strong rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 border border-purple-500/30 my-8"
         style={{ animation: "modal-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards" }}
       >
         <div className="text-center space-y-2">
