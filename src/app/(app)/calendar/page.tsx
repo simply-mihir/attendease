@@ -24,6 +24,10 @@ const STATUS_DOT: Record<string, string> = {
 export default function CalendarPage() {
   const [view, setView] = useState<"week" | "month">("week");
   const [currentDate, setCurrentDate] = useState(new Date());
+  // Month-view day-cell detail tooltip is otherwise shown only via CSS :hover, which has
+  // no equivalent on touch devices — tapping a day did nothing despite its cursor-pointer
+  // styling suggesting it was interactive. This tracks which cell is tap-opened on mobile.
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
 
   // Calculate week dates
   const weekStart = new Date(currentDate);
@@ -55,6 +59,7 @@ export default function CalendarPage() {
 
 
   function navigate(dir: number) {
+    setSelectedDayIdx(null);
     const d = new Date(currentDate);
     if (view === "week") d.setDate(d.getDate() + dir * 7);
     else d.setMonth(d.getMonth() + dir);
@@ -346,14 +351,20 @@ export default function CalendarPage() {
                 return checkDate >= localStart && checkDate <= localEnd;
               });
 
+              const hasDetail = (dayClasses.length > 0 || currentExam) && !pageLoading;
+              const detailOpen = selectedDayIdx === i;
+
               return (
-                <div key={i} className={clsx("group relative p-2 rounded-xl text-center min-h-[64px] border-2 transition cursor-pointer",
-                  today
-                    ? "bg-[#FF2D78]/10 border-[#FF2D78] shadow-[0_3px_0_0_#FF2D78]"
-                    : currentExam
-                    ? "bg-[#9b5de5]/10 border-[#9b5de5]/40 shadow-[0_3px_0_0_rgba(155,93,229,0.3)] hover:border-[#9b5de5]/60"
-                    : "bg-gray-50 dark:bg-[#0d0d1a] border-gray-200 dark:border-[#2a2a3d]/50 hover:border-gray-400 dark:hover:border-gray-600"
-                )}>
+                <div key={i}
+                  onClick={() => hasDetail && setSelectedDayIdx(detailOpen ? null : i)}
+                  className={clsx("group relative p-2 rounded-xl text-center min-h-[64px] border-2 transition",
+                    hasDetail ? "cursor-pointer" : "cursor-default",
+                    today
+                      ? "bg-[#FF2D78]/10 border-[#FF2D78] shadow-[0_3px_0_0_#FF2D78]"
+                      : currentExam
+                      ? "bg-[#9b5de5]/10 border-[#9b5de5]/40 shadow-[0_3px_0_0_rgba(155,93,229,0.3)] hover:border-[#9b5de5]/60"
+                      : "bg-gray-50 dark:bg-[#0d0d1a] border-gray-200 dark:border-[#2a2a3d]/50 hover:border-gray-400 dark:hover:border-gray-600"
+                  )}>
                   <p className={today ? "text-[#FF2D78] font-extrabold text-sm" : currentExam ? "text-[#9b5de5] font-extrabold text-sm" : "text-[#1a1a2e] dark:text-white font-bold text-sm"}>{date.getDate()}</p>
                   {pageLoading ? (
                     <div className="flex justify-center mt-2">
@@ -368,9 +379,13 @@ export default function CalendarPage() {
                     </div>
                   )}
 
-                  {/* Tooltip */}
-                  {(dayClasses.length > 0 || currentExam) && !pageLoading && (
-                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-48 p-3 rounded-xl bg-white dark:bg-[#141425] border-2 border-gray-200 dark:border-[#2a2a3d] shadow-[0_10px_30px_-10px_rgba(0,0,0,0.3)] opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-[100] scale-95 group-hover:scale-100 pointer-events-none">
+                  {/* Detail popover — shown on hover (desktop) or tap (mobile/touch, via
+                      selectedDayIdx, since CSS :hover has no equivalent on touch devices) */}
+                  {hasDetail && (
+                    <div className={clsx(
+                      "absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-48 p-3 rounded-xl bg-white dark:bg-[#141425] border-2 border-gray-200 dark:border-[#2a2a3d] shadow-[0_10px_30px_-10px_rgba(0,0,0,0.3)] transition-all duration-200 z-[100] pointer-events-none",
+                      detailOpen ? "opacity-100 visible scale-100" : "opacity-0 invisible scale-95 group-hover:opacity-100 group-hover:visible group-hover:scale-100"
+                    )}>
                       <p className="text-[10px] font-black uppercase tracking-widest text-[#9ca3af] dark:text-[#6b6b80] mb-2 border-b-2 border-gray-100 dark:border-[#2a2a3d] pb-1.5">
                         {date.toLocaleDateString("en-IN", { month: "short", day: "numeric" })}
                       </p>

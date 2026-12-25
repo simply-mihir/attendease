@@ -43,6 +43,15 @@ export function SwipeableCard({
     setOffset(dampened);
   };
 
+  const handleTouchCancel = () => {
+    // iOS Safari fires touchcancel (not touchend) when it decides mid-gesture that this
+    // is actually a page scroll rather than a horizontal swipe — common here since this
+    // card sits inside a vertically-scrollable schedule list. Without this handler,
+    // `swiping` never clears and the card is left stuck at its last dragged offset.
+    setSwiping(false);
+    setOffset(0);
+  };
+
   const handleTouchEnd = () => {
     if (!swiping || disabled) return;
     setSwiping(false);
@@ -103,6 +112,7 @@ export function SwipeableCard({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
       >
         {children}
       </div>

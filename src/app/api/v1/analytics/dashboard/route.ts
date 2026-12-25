@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const whereClause: any = { userId: user.id, isArchived: false };
   if (semesterId) {
     whereClause.semesterId = semesterId;
-    const sem = await prisma.semester.findUnique({ where: { id: semesterId } });
+    const sem = await prisma.semester.findFirst({ where: { id: semesterId, userId: user.id } });
     if (sem) {
       isCurrentSemester = sem.isCurrent;
       semesterName = sem.name;

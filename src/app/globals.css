@@ -2,6 +2,19 @@
 
 @variant dark (&:where(.dark, .dark *));
 
+/* iOS Safari auto-zooms the whole page on focus for any form control whose computed
+ * font-size is under 16px. Many inputs/selects/textareas here are styled with Tailwind's
+ * text-sm/text-xs (14px/12px), so tapping into almost any form field on an iPhone zoomed
+ * the page in unexpectedly. Scoped to mobile widths only so desktop's smaller, denser
+ * text sizing is untouched. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 @theme inline {
   --color-primary: #8b5cf6;
   --color-primary-dark: #7c3aed;

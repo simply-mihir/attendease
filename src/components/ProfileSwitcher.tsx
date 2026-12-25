@@ -1,6 +1,7 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
 import { apiFetch } from "@/hooks/useApi";
+import { invalidatePrefix } from "@/hooks/useSWRFetch";
 import { useProfiles } from "./ProfileContext";
 import { GraduationCap, ChevronDown, Plus, Check, Loader2, X, Building2, BookOpen, Calendar, UserCheck } from "lucide-react";
 import clsx from "clsx";
@@ -38,6 +39,13 @@ export function ProfileSwitcher() {
       body: JSON.stringify({ isCurrent: true }),
     });
     await reloadProfiles();
+    // Switching profiles changes which semester (and therefore which subjects/schedule/
+    // analytics) is "current" server-side, but every other page's data comes from SWR's
+    // own cache, which apiFetch's internal cache-clear doesn't touch and which otherwise
+    // only revalidates on its own schedule (revalidateOnFocus is off). Without this, the
+    // dashboard and every other view kept showing the previous profile's data until a
+    // full page reload.
+    await invalidatePrefix("");
   }
 
   async function handleCreateProfile(e: React.FormEvent) {
@@ -61,6 +69,9 @@ export function ProfileSwitcher() {
       setNewSemesterName("Semester 1");
       setShowAddModal(false);
       await reloadProfiles();
+      // New profile is created as current (with its own current semester) — same SWR
+      // staleness as switchProfile above.
+      await invalidatePrefix("");
     } catch (err) {
       console.error(err);
     } finally {

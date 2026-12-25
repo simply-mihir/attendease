@@ -1,10 +1,31 @@
+import { NextRequest } from "next/server";
 import { prisma, ensureSchema } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-/** Public health check — no auth required. Full system diagnostics. */
-export async function GET() {
+/**
+ * Unauthenticated callers get a minimal liveness signal only. The full diagnostics
+ * below (DB hostname/port, Postgres version, connection-pool stats, and row counts
+ * across every user) were previously returned to anyone who hit this URL with no
+ * auth at all — unlike keep-alive/route.ts, which gates its far smaller diagnostic
+ * behind KEEP_ALIVE_TOKEN. Require that same token here for the detailed response.
+ */
+export async function GET(req: NextRequest) {
+  const token = req.nextUrl.searchParams.get("token");
+  const authorized = !!process.env.KEEP_ALIVE_TOKEN && token === process.env.KEEP_ALIVE_TOKEN;
+
   const start = Date.now();
+
+  if (!authorized) {
+    // Minimal liveness check only — no infra/env/row-count details for unauthenticated callers.
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      return Response.json({ status: "ok", totalMs: Date.now() - start });
+    } catch {
+      return Response.json({ status: "unhealthy" }, { status: 500 });
+    }
+  }
+
   const checks: Record<string, any> = {
     status: "checking",
     timestamp: new Date().toISOString(),

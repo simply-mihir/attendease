@@ -34,28 +34,18 @@ export async function POST(req: NextRequest) {
       ? simulateSkip(stats, count)
       : simulateAttend(stats, count);
 
-  // Recalc can-skip and must-attend for new scenario
-  const newEffective =
-    scenario === "skip"
-      ? stats.totalPresent + stats.totalLate
-      : stats.totalPresent + stats.totalLate + count;
-  const newTotal = stats.totalClasses + count;
-  const newPct = newTotal === 0 ? 0 : (newEffective / newTotal) * 100;
-  const buffer = newPct - stats.minRequiredPct;
-  const newCanSkip =
-    buffer >= 0
-      ? Math.floor(
-          (newEffective - (stats.minRequiredPct / 100) * newTotal) /
-            (stats.minRequiredPct / 100)
-        )
-      : 0;
-  const newMustAttend =
-    buffer < 0
-      ? Math.ceil(
-          ((stats.minRequiredPct / 100) * newTotal - newEffective) /
-            (1 - stats.minRequiredPct / 100)
-        )
-      : 0;
+  // Recalc can-skip and must-attend for the new scenario via calculateAttendance,
+  // which guards the 0%/100% minRequiredPct boundary (division by zero) — this route
+  // used to reimplement the same formula inline without that guard.
+  const newStats = {
+    totalClasses: stats.totalClasses + count,
+    totalPresent: scenario === "skip" ? stats.totalPresent : stats.totalPresent + count,
+    totalLate: stats.totalLate,
+    totalAbsent: stats.totalAbsent,
+    totalExcused: stats.totalExcused,
+    minRequiredPct: stats.minRequiredPct,
+  };
+  const newResult = calculateAttendance(newStats);
 
   return Response.json({
     currentPct: current.currentPercentage,
@@ -63,7 +53,7 @@ export async function POST(req: NextRequest) {
     simulatedPct: result.newPercentage,
     newStatus: result.newStatus,
     safe: result.safe,
-    newCanSkip: Math.max(0, newCanSkip),
-    newMustAttend: Math.max(0, newMustAttend),
+    newCanSkip: newResult.canSkipCount,
+    newMustAttend: newResult.mustAttendCount,
   });
 }

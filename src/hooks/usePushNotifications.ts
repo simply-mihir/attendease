@@ -4,7 +4,19 @@ import { useState, useEffect, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { apiFetch } from "@/hooks/useApi";
 
-type PushStatus = "loading" | "unsupported" | "denied" | "enabled" | "disabled";
+type PushStatus = "loading" | "unsupported" | "ios-browser-tab" | "denied" | "enabled" | "disabled";
+
+// iOS Safari exposes the serviceWorker/PushManager/Notification APIs even in a regular
+// browser tab, but pushManager.subscribe() only actually works once the site has been
+// added to the Home Screen (running in standalone display mode) — in a normal tab it
+// silently rejects. Without detecting this, "Enable Push" just does nothing with zero
+// explanation for the large share of iPhone users who haven't installed the PWA first.
+function isIosBrowserTab(): boolean {
+  const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone === true;
+  return isIos && !isStandalone;
+}
 
 export function usePushNotifications() {
   const { data: session } = useSession();
@@ -16,6 +28,11 @@ export function usePushNotifications() {
     // Not supported
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
       setStatus("unsupported");
+      return;
+    }
+
+    if (isIosBrowserTab()) {
+      setStatus("ios-browser-tab");
       return;
     }
 
@@ -52,6 +69,10 @@ export function usePushNotifications() {
   // Enable push notifications
   const enablePush = useCallback(async (): Promise<boolean> => {
     if (!session?.user) return false;
+    if (isIosBrowserTab()) {
+      setStatus("ios-browser-tab");
+      return false;
+    }
     setIsRegistering(true);
 
     try {

@@ -365,6 +365,18 @@ export default function NotificationSettingsPage() {
                         </ol>
                       </div>
                     )}
+                    {pushStatus === "ios-browser-tab" && (
+                      <div className="rounded-xl p-4 space-y-2 bg-[#f59e0b]/10 border-2 border-[#f59e0b]/20 shadow-[0_3px_0_0_rgba(245,158,11,0.2)]">
+                        <p className="text-sm font-black text-[#f59e0b]">Add to Home Screen to enable push</p>
+                        <ol className="text-xs font-bold text-text-secondary space-y-1 list-decimal list-inside">
+                          <li>Tap the Share icon in Safari</li>
+                          <li>Choose &quot;Add to Home Screen&quot;</li>
+                          <li>Open AttendEase from the Home Screen icon</li>
+                          <li>Come back here to enable push</li>
+                        </ol>
+                        <p className="text-[11px] font-semibold text-text-muted">iOS only supports push notifications for installed web apps, not Safari tabs.</p>
+                      </div>
+                    )}
                   </div>
                 )}
 
