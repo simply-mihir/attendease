@@ -2,6 +2,7 @@
   "name": "attendease",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "scripts": {
     "dev": "next dev",
     "dev:telegram": "npx tsx --env-file=.env scripts/telegram-poller.ts",

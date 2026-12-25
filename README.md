@@ -67,6 +67,8 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
 3. [Flow Diagrams](#3-flow-diagrams)
    - 3.1 [User Interaction Workflow](#31-user-interaction-workflow)
    - 3.2 [Background Notification Pipeline](#32-background-notification-pipeline)
+   - 3.3 [AI Chatbot Command Processing](#33-ai-chatbot-command-processing)
+   - 3.4 [Multi-Profile & Semester Data Isolation](#34-multi-profile--semester-data-isolation)
 4. [Database Schema](#4-database-schema)
 5. [Quick Start — Local Development](#5-quick-start--local-development)
 6. [Project Structure](#6-project-structure)
@@ -123,6 +125,11 @@ The service is highly scalable, fully containerized, and surfaces a sophisticate
 <p align="center">
   <img src="docs/images/exam-banner.png" alt="AttendEase dashboard during an active exam period, showing a well-wishes banner instead of today's classes" width="900"><br/>
   <sub><b>Exam-Aware Dashboard</b> — "Today's Classes" automatically becomes an exam countdown during an active exam period.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/chatbot.png" alt="AttendEase AI chatbot assistant answering a natural-language skip-optimizer query with a structured, per-subject breakdown" width="900"><br/>
+  <sub><b>AI Chatbot Assistant</b> — natural-language queries ("Can I bunk 3 classes safely?") resolved into real, structured answers.</sub>
 </p>
 
 <p align="center">
@@ -299,6 +306,78 @@ sequenceDiagram
     end
 ```
 
+### 3.3 AI Chatbot Command Processing
+
+A two-tier NLP pipeline — a fast offline classifier handles the common cases, with the LLM reserved for complex, chained, or date/time-sensitive requests.
+
+```mermaid
+flowchart TD
+    Msg([User Message]) --> Offline[Offline Intent Classifier<br/>keyword + fuzzy subject match]
+    Offline --> Score{Confidence > 0.65<br/>AND simple request?}
+
+    Score -- "Yes (e.g. 'mark DBMS present')" --> Extract[Extract intent + params locally]
+    Extract --> Found{Subject / params<br/>resolved?}
+    Found -- Yes --> Execute
+    Found -- No --> LLM
+
+    Score -- "No (dates, swaps, chaining, undo, casual chat)" --> LLM[OpenRouter / Gemini LLM<br/>+ system prompt: today's schedule & subjects]
+    LLM --> Parse[Parse JSON intent array]
+    Parse --> Execute[Execute each intent<br/>mark attendance · bulk mark · schedule override<br/>medical leave · analytics · skip optimizer · undo]
+
+    Execute --> Scope[Scoped to active Degree Profile<br/>via getActiveSemesterFilter]
+    Scope --> DB[(PostgreSQL)]
+    DB --> Reply([Reply + actions taken<br/>returned to chat widget])
+
+    classDef terminal fill:#111827,stroke:#374151,stroke-width:2px,color:#ffffff
+    classDef process fill:#2563eb,stroke:#1d4ed8,stroke-width:2px,color:#ffffff
+    classDef decision fill:#d97706,stroke:#b45309,stroke-width:2px,color:#ffffff
+    classDef data fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#0a0a0a
+
+    class Msg,Reply terminal
+    class Offline,Extract,LLM,Parse,Execute,Scope process
+    class Score,Found decision
+    class DB data
+```
+
+### 3.4 Multi-Profile & Semester Data Isolation
+
+Every degree profile (e.g. two concurrent programs) carries its own isolated set of semesters, subjects, and statistics. Switching profiles re-points the "current" pointers on both sides and instantly re-scopes the entire app.
+
+```mermaid
+flowchart TD
+    Switch([User switches Degree Profile]) --> API[PUT /api/v1/profiles/:id]
+    API --> SetProfile[DegreeProfile.isCurrent = true<br/>unset on all other profiles]
+    SetProfile --> Pick[pickSemesterToActivate]
+
+    Pick --> HasDate{A semester's date range<br/>contains today?}
+    HasDate -- Yes --> Activate[Activate that semester]
+    HasDate -- No --> Recent[Activate most recent<br/>by startDate]
+    Activate --> SetSem[Semester.isCurrent = true]
+    Recent --> SetSem
+
+    SetSem --> Invalidate[Client SWR cache invalidated]
+    Invalidate --> Filter[getActiveSemesterFilter userId]
+
+    Filter --> Exists{Active semester<br/>resolved?}
+    Exists -- Yes --> Scoped["{ semesterId: activeId }"]
+    Exists -- "No, but profiles exist" --> Sentinel["{ semesterId: '__no_active_semester__' }<br/>matches nothing — prevents leakage"]
+    Exists -- "No profiles ever created" --> Legacy["{} — unfiltered<br/>(pre-profile legacy accounts)"]
+
+    Scoped --> Surfaces
+    Sentinel --> Surfaces
+    Legacy --> Surfaces[Dashboard · Subjects · Analytics<br/>AI Chatbot · Medical Leave]
+
+    classDef terminal fill:#111827,stroke:#374151,stroke-width:2px,color:#ffffff
+    classDef process fill:#2563eb,stroke:#1d4ed8,stroke-width:2px,color:#ffffff
+    classDef decision fill:#d97706,stroke:#b45309,stroke-width:2px,color:#ffffff
+    classDef safe fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#0a0a0a
+
+    class Switch terminal
+    class API,SetProfile,Pick,Activate,Recent,SetSem,Invalidate,Filter process
+    class HasDate,Exists decision
+    class Scoped,Sentinel,Legacy,Surfaces safe
+```
+
 ---
 
 ## 4. Database Schema
@@ -433,10 +512,10 @@ Deploying AttendEase requires provisioning PostgreSQL and configuring Vercel.
 
 ## 9. License
 
-**Copyright (c) 2026. All Rights Reserved.**
+**Copyright (c) 2026 Mihir Jha. All Rights Reserved.**
 
-This software and associated documentation files (the "Software") are proprietary and confidential. 
+This project is proprietary and closed-source. It is **not** licensed under any open-source license (MIT, Apache, GPL, etc.) — all rights are reserved by the copyright holder.
 
-Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is **strictly prohibited** without prior written permission from the repository owner. 
+Copying, modifying, forking, redistributing, deploying, or sublicensing this software, in whole or in part, is **strictly prohibited** without prior written permission.
 
-Any person or organization wishing to make changes, fork, deploy, or publish this software must obtain explicit, written authorization from the copyright holder.
+See the [`LICENSE`](LICENSE) file for the complete terms.
