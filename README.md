@@ -42,6 +42,8 @@
     <img src="https://img.shields.io/badge/SheetJS-00A651?style=flat-square&logo=microsoftexcel&logoColor=white" alt="SheetJS">
     <img src="https://img.shields.io/badge/Lucide_Icons-F28B82?style=flat-square&logo=lucide&logoColor=white" alt="Lucide">
   </p>
+
+  <img src="docs/images/overview.png" alt="AttendEase landing page — dark, gradient-driven hero and feature highlights" width="900">
 </div>
 
 ---
